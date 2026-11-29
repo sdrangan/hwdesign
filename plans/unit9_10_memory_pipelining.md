@@ -352,8 +352,12 @@ port*.
       write to host memory).
 - [x] Build the histogram in the new style: `hist_simple` and `hist_mmqueue`
       for unit 9, `hist_pipeline` kept for unit 10 (2026-11-18).
-- [ ] Unit 10's example: the rotation kernel (see "The block kernel" above).
+- [x] Unit 10's example (2026-11-29): **scatter**, `y[ind[i]] = x[i]` with
+      `ind` a permutation, then **scatter-add**, `y[ind[i]] += x[i]`, in the
+      last section. This replaces the rotation kernel above. The Waveflow
+      interleaver is a *gather* (`Y[i] = X[P[i]]`) with the same cost shape.
+      Slide outline: `plans/unit10_slides_outline.md`.
 - [ ] Rework `units/unit09_sharedmem/sharedmem.pptx`; create unit 10; renumber
-      systolic arrays (`unit10_arrays`) to unit 11.
+      systolic arrays to unit 11 (`unit11_arrays`, moved 2026-11-29).
 - [ ] Possibly a Waveflow glossary page mapping its terms to industry terms
       (deferred; the course slides carry the mapping for now).

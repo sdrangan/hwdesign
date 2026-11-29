@@ -65,8 +65,11 @@ machine and submitted to Gradescope. Units 10 and 11 are still being revised.
 * Unit 10:  Task-Level Pipelining and Load-Compute-Store (in preparation)
   * Overlapping the load, compute and store phases that the stereo lab runs one after the
     other, with free-running tasks and the data movers of unit 9
+  * Demo:  [Scatter](../demos/scatter/), y[ind[i]] = x[i]:
+    [one phase at a time](../demos/scatter/seq.md), then
+    [load, compute and store overlapping](../demos/scatter/pipe.md)
   * Demo (reference):  [Histogram, overlapped](../demos/histogram/pipeline.md), the unit 9
     histogram with consecutive jobs overlapping, one descriptor per job
 * Unit 11:  Systolic Arrays (from Spring 2026, to be revised)
-  * Lecture:  [[PDF]](https://github.com/sdrangan/hwdesign/tree/main/units/unit10_arrays/array.pdf) [[pptx]](https://github.com/sdrangan/hwdesign/tree/main/units/unit10_arrays/array.pptx)
+  * Lecture:  [[PDF]](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/array.pdf) [[pptx]](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/array.pptx)
 * [Design project](../projects/)
