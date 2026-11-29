@@ -207,3 +207,10 @@ extra/
 # docs/demos/datatypes/images/ ARE tracked -- they are what the docs display.
 demos/datatypes/vectors/
 demos/datatypes/results/
+
+# Local working files: editor workspaces, scratch notes, saved logs, and old copies of a deck
+# kept aside before it was rebuilt (the build scripts read the old deck from git, not from these).
+*.code-workspace
+demos/pipeline/poly/scratch/
+demos/pipeline/poly/proto_synth.txt
+units/unit00_course_intro/course_intro_v1.pptx
