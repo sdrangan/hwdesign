@@ -22,11 +22,18 @@ blocks-or-streams practice still raises the read-modify-write).
    Ping-pong and ring buffers, the task code, task-level latency and II, the
    job header as descriptor. Built: slides 21-47.
 3. **Memory in the pipeline**: the same three tasks with memory behind them,
-   `scatter_pipe`: five tasks (read mover, load, compute, store, write mover,
-   plus control and response), the descriptor through the framed movers,
-   completion that names its job, the read port as the bottleneck (1,123 vs
-   the stream's 1,035). The seven-task graph is kept in the builder as
-   `s_task_graph_mem`.
+   `scatter_pipe`. Built 2026-11-30: slides 48-65. Option A (load and store own
+   `m_axi` directly: Section 2's pattern, explained as a sketch, not built) vs
+   Option B (movers); why movers anyway (unit 9's reasons); the pattern is
+   general (decoupled access/execute, AXI DataMover's command/data/status with
+   TAG, NVMe command IDs); the five-task graph; side-band vs in-band descriptor;
+   the job's path; done means in memory; the control task; what changed from
+   Section 2; measured stream vs pipe (II 1,035 vs 1,123, latency 2,072 vs
+   2,241). Practice pairs (hands-on, replacing the first draft's "A second read
+   port" and "In-band or side-band"): "Commands for a histogram pipeline"
+   (HistCmd -> HistDesc, MemRCmd, MemWCmd; byte addresses -> word offsets) and
+   "Timing a job through the movers" (two jobs, 20-cycle read latency: II 120,
+   100 with outstanding requests). Homework Q8-Q9.
 4. **Deadlock**: FIFO and header depth, a lost or skipped job token, why a
    hang is not a wrong answer.
 
