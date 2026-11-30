@@ -1,18 +1,18 @@
-"""Build unit 10's slide deck, taskpipelining.pptx, in the style of unit 9 -- section 1 only.
+"""Build unit 10's slide deck, taskpipelining.pptx, in the style of unit 9 -- sections 1 and 2.
 
 WHAT THIS IS
 ------------
 A builder, like tools/build_sharedmem_slides.py, whose drawing kit it uses
 (tools/build_fifo_slides.py, tools/build_loopopt_slides.py).  It starts from unit 9's deck as
 committed (TEMPLATE_COMMIT), keeps only its title slide, retitled, and builds the rest.  The
-plan is plans/unit10_slides_outline.md: six sections, of which this builds section 1, the
-sequential kernel, and the outline slide that names the other five.
+plan is plans/unit10_slides_outline.md: four sections, of which this builds section 1, the
+sequential kernel, and section 2, load, compute and store as tasks on streams.
 
 The running example is the scatter, y[ind[i]] = x[i], from demos/scatter.  Every cycle count is
 measured there: scatter_seq under XSI (results/seq/timing_isolated.json and
-timing_totals.json) and scatter_pipe (results/pipe/timing_back_to_back.json).  The code on the
-slides is demos/scatter/seq/scatter_seq.cpp, with long lines wrapped.  The two figures are the
-demo's own, copied into units/unit10_taskpipelining/figs/ when the demo has been built
+timing_totals.json), scatter_pipe (results/pipe/timing_back_to_back.json) for section 1's close,
+and scatter_stream (results/stream/) for all of section 2.  The code on the slides is the demo's,
+with long lines wrapped.  The figures are the demo's own, copied into units/unit10_taskpipelining/figs/ when the demo has been built
 (--no-refresh-figs keeps the committed copies).
 
 Once the deck is edited in PowerPoint, re-running this script overwrites those edits: move them
@@ -80,7 +80,8 @@ def _load_measurements():
     iso = json.loads((res / "seq" / "timing_isolated.json").read_text(encoding="utf-8"))
     tot = json.loads((res / "seq" / "timing_totals.json").read_text(encoding="utf-8"))
     pipe = json.loads((res / "pipe" / "timing_back_to_back.json").read_text(encoding="utf-8"))
-    pp = json.loads((res / "pipe" / "pingpong.json").read_text(encoding="utf-8"))["events"]
+    stream = json.loads((res / "stream" / "timing_back_to_back.json").read_text(encoding="utf-8"))
+    pp = json.loads((res / "stream" / "pingpong.json").read_text(encoding="utf-8"))["events"]
     row = next(r for r in iso["rows"] if r["n"] == 512 and r["status"] == "OK")
     c = row["cmd_last"]
     ev = {k: v - c for k, v in row.items()
@@ -89,14 +90,16 @@ def _load_measurements():
     return {"ev": ev, "util": util, "spans": {u["n"]: u["span"] for u in iso["utilization"]},
             "b2b": tot["back_to_back_total"], "iso_sum": tot["isolated_sum"],
             "njobs": len(tot["isolated_spans"]), "pipe": pipe["steady_state"],
-            "pipe_rows": {r["job_id"]: r for r in pipe["rows"]},
+            "stream": stream["steady_state"],
+            "stream_rows": {r["job_id"]: r for r in stream["rows"]},
             "pp": _pingpong_numbers(pp),
             "bram": {d: json.loads((res / d / "synth.json").read_text(encoding="utf-8"))["bram"]
-                     for d in ("seq", "pipe")}}
+                     for d in ("seq", "pipe", "stream")}}
 
 
 def _pingpong_numbers(ev):
-    """What the ping-pong slides quote, from the demo's pingpong.json (the back-to-back run)."""
+    """What the ping-pong slides quote, from scatter_stream's pingpong.json (the back-to-back
+    run)."""
     by = {b: {j["job_id"]: j for j in ev[b]} for b in ev}
     ind, x, y = by["ind"], by["x"], by["y"]
     return {
@@ -120,13 +123,13 @@ def refresh_figs(figs: Path):
     figs.mkdir(parents=True, exist_ok=True)
     for src, name in ((DEMO / "results/seq/timeline.png", "scatter_seq_timeline.png"),
                       (DEMO / "results/pipe/compare.png", "scatter_compare.png"),
-                      (DEMO / "results/pipe/pingpong_steady.png", "pingpong_steady.png"),
-                      (DEMO / "results/pipe/pingpong_stall.png", "pingpong_stall.png")):
+                      (DEMO / "results/stream/pingpong_steady.png", "pingpong_steady.png"),
+                      (DEMO / "results/stream/pingpong_stall.png", "pingpong_stall.png")):
         if src.exists():
             shutil.copyfile(src, figs / name)
         elif not (figs / name).exists():
             raise SystemExit(f"missing {src}: build demos/scatter first (scatter_seq.py, "
-                             "then scatter_pipe.py)")
+                             "scatter_pipe.py, scatter_stream.py)")
 
 
 #: The demo figures' phase colours, so a Gantt drawn here matches them: load, compute, store.
@@ -141,8 +144,8 @@ def measured_note(ids, extra="", y=6.2):
 
 
 # --------------------------------------------------------------- outline ---
-SECTIONS = ["The Sequential Kernel", "Load, Compute and Store as Tasks", "Overlapping Jobs",
-            "The Descriptor Travels with the Data", "Balancing and Deadlock", "Scatter-Add"]
+SECTIONS = ["The Sequential Kernel", "Load, Compute and Store as Tasks",
+            "Memory in the Pipeline", "Deadlock"]
 
 
 def s_outline(active):
@@ -163,19 +166,17 @@ def s_objectives(ids):
              "Split a job into load, compute and store, and measure how busy each resource is"],
             ["Build a task pipeline",
              "Give load, compute and store their own tasks, joined by ping-pong blocks"],
-            ["Predict its throughput",
-             "Find the period from the busiest port or stage, and tell it apart from latency"],
-            ["Keep a job's data together",
-             "Carry one descriptor per job through every task, in front of its data"],
-            ["Balance it, and avoid deadlock",
-             "Move the bottleneck, size the FIFOs, and see why a lost token hangs the design"],
-            ["Pipeline a read-modify-write",
-             "Bring a scatter-add, y[ind[i]] += x[i], to one element per cycle"]]
+            ["Predict its latency and II",
+             "Find the II from the busiest stage or port, and tell it apart from latency"],
+            ["Put memory behind it",
+             "Feed the tasks from memory with data movers, one descriptor per job"],
+            ["Avoid deadlock",
+             "Size the FIFOs and send every job through every task, so no token is lost"]]
     return [title_ph(ids, "Learning Objectives"),
             table(ids, 1.0, 1.75, [3.7, 7.6], rows, rowh=0.56, sz=14),
-            label(ids, 1.0, 5.85, 11.0, 0.4,
-                  "Unit 9's data movers, transactions and hls::task are used throughout.  "
-                  "Units 7–8's loop pipelining returns in the last section.", sz=12),
+            label(ids, 1.0, 5.4, 11.0, 0.4,
+                  "Unit 9's hls::task is used throughout, and its data movers from section 3.",
+                  sz=12),
             sldnum_ph(ids)]
 
 
@@ -416,9 +417,10 @@ SEQ_B = """
 ROLE = {**{t: SLATE for t in ("s_cmd", "s_done")},
         **{t: TEAL for t in ("rd_cmd", "rd_data", "wr_cmd", "wr_data", "wr_done")},
         **{t: VIOLET for t in ("ind_buf", "x_buf", "y_buf")}}
-#: Section 2's: the ping-pong pairs violet, the streams between tasks teal.
+#: Section 2's: the ping-pong pairs violet, the job FIFOs between tasks teal, the ports slate.
 ROLE2 = {**{t: VIOLET for t in ("ind_blk", "x_blk", "y_blk")},
-         **{t: TEAL for t in ("rd_data", "desc_in", "desc_out", "wr_data")}}
+         **{t: TEAL for t in ("job_in", "job_out", "job_lc", "job_cs")},
+         **{t: SLATE for t in ("s_in", "s_out")}}
 
 
 def colour_code(ids, x, y, w, src, sz=9.0, inset=0.14, role=None):
@@ -720,7 +722,7 @@ def s_where_going(ids):
     return [title_ph(ids, "Where We Are Going"),
             lo.pic(ids, "scatter_compare", L, 1.72, W, 3.68),
             band(ids, f"The same three jobs, pipelined: a job every **{p['period']:,}** cycles "
-                      f"against {u['span']:,}, set by the read port.  Sections 2–4 build it.",
+                      f"against {u['span']:,}, set by the read port.  Sections 2 and 3 build it.",
                  y=5.5, h=0.6, sz=15),
             label(ids, L, 6.15, W, 0.32, "demos/scatter: python scatter_pipe.py.  The same "
                   "jobs through both designs, from each run's first read.", sz=11),
@@ -729,8 +731,8 @@ def s_where_going(ids):
 
 # ============================================================ section 2 ======
 PH_TINT = {PH_LOAD: "DCEBFB", PH_COMP: "FDE6D8", PH_STORE: "D6F3EC"}
-PIPE_MEASURED = ("Measured: demos/scatter, scatter_pipe under XSI, the nine jobs back to back, "
-                 "100 MHz.")
+S2_MEASURED = ("Measured: demos/scatter, scatter_stream under XSI, the nine jobs back to back, "
+               "100 MHz.")
 
 
 def _task(ids, x, y, w, h, name, fill, sz=14, sub=None):
@@ -909,7 +911,7 @@ def s_pp_hardware(ids):
                 kit.bullet("i_full_n drops as soon as **one** block waits: a release then would "
                            "leave the writer no block to move on to", sz=14)]),
             label(ids, L, 6.15, W, 0.3, "From the RTL Vitis generated for ind_blk "
-                  "(scatter_pipe_ind_blk_RAM_AUTO_1R1W.v).  It puts the block bit at the "
+                  "(scatter_stream_ind_blk_RAM_AUTO_1R1W.v).  It puts the block bit at the "
                   "bottom of the address, {i_address0, iptr}: either end works.", sz=11),
             sldnum_ph(ids)]
     return out
@@ -922,7 +924,7 @@ def s_pp_signals(ids):
             band(ids, f"The load fills one block (**{p['L']:,}** a job) while the compute reads "
                       f"the other (**{p['C']}**), then waits **{p['empty_wait']}** on "
                       "t_empty_n: the load sets the pace.", y=5.45, h=0.6, sz=14),
-            label(ids, L, 6.15, W, 0.3, PIPE_MEASURED + "  ind_blk, jobs 7–9.", sz=11),
+            label(ids, L, 6.15, W, 0.3, S2_MEASURED + "  ind_blk, jobs 7–9.", sz=11),
             sldnum_ph(ids)]
 
 
@@ -933,7 +935,7 @@ def s_pp_stall(ids):
             band(ids, f"Job 2's store takes **{p['store2']:,}** cycles.  The compute cannot release "
                       f"y, so it holds x too (**{p['comp_held']}**), and the load cannot release "
                       f"x (**{p['load_stall']}**).", y=5.45, h=0.62, sz=14),
-            label(ids, L, 6.15, W, 0.3, PIPE_MEASURED + "  Jobs 2–4; hatched: done with its "
+            label(ids, L, 6.15, W, 0.3, S2_MEASURED + "  Jobs 2–4; hatched: done with its "
                   "blocks, waiting to release them.", sz=11),
             sldnum_ph(ids)]
 
@@ -1017,12 +1019,13 @@ def s_ring(ids):
 SOB_SRC = """
 typedef word_t block_t[N_MAX];             // one block: N_MAX words
 hls_thread_local hls::stream_of_blocks<block_t> ind_blk, x_blk, y_blk;
+hls_thread_local hls::stream<word_t, 2 * JOB> job_lc, job_cs;
 
-hls_thread_local hls::task t_load(scatter_load, rd_data, desc_lc,
+hls_thread_local hls::task t_load(scatter_load, s_in, job_lc,
                                   ind_blk, x_blk);
-hls_thread_local hls::task t_comp(scatter_compute, desc_lc, desc_cs,
+hls_thread_local hls::task t_comp(scatter_compute, job_lc, job_cs,
                                   ind_blk, x_blk, y_blk);
-hls_thread_local hls::task t_store(scatter_store, desc_cs, y_blk, wr_data);"""
+hls_thread_local hls::task t_store(scatter_store, job_cs, y_blk, s_out);"""
 
 
 def s_sob(ids):
@@ -1031,7 +1034,7 @@ def s_sob(ids):
             colour_code(ids, L, 1.75, 7.4, SOB_SRC, sz=10, role=ROLE2),
             card(ids, L, 4.1, 7.4, 0.85, [
                 para("**The price: a second block per pair.**", sz=14, color=TEXT, spcAft=3),
-                para(f"Synthesis: {M['bram']['pipe']} BRAMs, against {M['bram']['seq']} for "
+                para(f"Synthesis: {M['bram']['stream']} BRAMs, against {M['bram']['seq']} for "
                      "section 1's three buffers.", sz=13, color=TEXT)]),
             textbox(ids, 8.45, 1.75, 4.1, 4.3, [
                 kit.bullet("Slides 24–26 in Vitis: a pair is declared like a stream, and passed "
@@ -1043,12 +1046,50 @@ def s_sob(ids):
                 kit.bullet("Measured: the load releases ind_blk **one cycle** before x_blk, "
                            "after filling both.  A task's blocks are released together, when "
                            "its job ends", sz=14)]),
-            label(ids, L, 6.15, W, 0.3, "demos/scatter/pipe/scatter_pipe.cpp, the top: the three "
-                  "phase tasks.  The full graph, seven tasks, is next.", sz=11),
+            label(ids, L, 6.15, W, 0.3, "demos/scatter/stream/scatter_stream.cpp, the top.  "
+                  "The graph is next.", sz=11),
             sldnum_ph(ids)]
 
 
 def s_task_graph(ids):
+    """Section 2's graph: three tasks, a stream in, a stream out."""
+    y, h, bw, gap = 2.8, 1.0, 2.0, 1.4
+    xs = [L + 1.3 + k * (bw + gap) for k in range(3)]
+    tasks = [("load", PH_LOAD, "reads s_in: the job,\nn indices, n samples"),
+             ("compute", PH_COMP, "the scatter,\nblock to block"),
+             ("store", PH_STORE, "writes s_out: the job,\nthen y")]
+    out = [title_ph(ids, "The Task Graph")]
+    for x, (name, fill, sub_) in zip(xs, tasks):
+        out.append(_task(ids, x, y, bw, h, name, fill, sz=15))
+        out.append(textbox(ids, x - 0.3, y + h + 0.08, bw + 0.6, 0.6,
+                           [para(t, sz=11, color=MUTED, align="ctr") for t in sub_.split("\n")]))
+    for k in range(2):
+        x1, x2 = xs[k] + bw, xs[k + 1]
+        out += _pair(ids, x1 + (gap - 0.6) / 2, y - 0.75, 0.6, "ind, x" if k == 0 else "y",
+                     VIOLET, h=0.22)
+        out += [arrow(ids, x1, y + 0.32, x2, y + 0.32, VIOLET, lw=2.0),
+                arrow(ids, x1, y + 0.72, x2, y + 0.72, TEAL, lw=1.5),
+                label(ids, x1, y + 0.74, gap, 0.25, "job", sz=10, color=TEAL, b=True,
+                      align="ctr")]
+    out += [arrow(ids, L, y + h / 2, xs[0], y + h / 2, SLATE, lw=2.0),
+            label(ids, L, y + h / 2 - 0.34, xs[0] - L, 0.3, "s_in", sz=12, color=SLATE, b=True,
+                  align="ctr"),
+            arrow(ids, xs[2] + bw, y + h / 2, xs[2] + bw + 1.2, y + h / 2, SLATE, lw=2.0),
+            label(ids, xs[2] + bw, y + h / 2 - 0.34, 1.2, 0.3, "s_out", sz=12, color=SLATE,
+                  b=True, align="ctr"),
+            textbox(ids, L, 4.75, W, 1.3, [
+                kit.bullet("**Three tasks**, joined by the ind, x and y pairs (violet), and two "
+                           "small FIFOs that carry each **job** from task to task (teal)", sz=14,
+                           spcBef=0),
+                kit.bullet("**No memory yet**: one stream in, one stream out.  Section 3 puts "
+                           "memory behind the load and the store", sz=14)]),
+            label(ids, L, 6.15, W, 0.3, "demos/scatter/stream/: one header per task.", sz=11),
+            sldnum_ph(ids)]
+    return out
+
+
+def s_task_graph_mem(ids):
+    """For section 3: the seven tasks of scatter_pipe, memory behind them."""
     y, h, bw, gap = 2.85, 0.95, 1.38, 0.33
     names = [("control", SLATE, "builds the job"), ("read\nmover", "7F8FA6", None),
              ("load", PH_LOAD, None), ("compute", PH_COMP, None), ("store", PH_STORE, None),
@@ -1092,42 +1133,47 @@ def s_task_graph(ids):
 
 
 LOAD_SRC = """
-static void scatter_load(hls::stream<frame_t>& rd_data,
-                         hls::stream<frame_t>& desc_out,
+static void scatter_load(hls::stream<word_t>& s_in,
+                         hls::stream<word_t>& job_out,
                          hls::stream_of_blocks<block_t>& ind_blk,
                          hls::stream_of_blocks<block_t>& x_blk) {
-    ScatterDesc d;
-    d.read_framed_stream<MEM_DW>(rd_data);      // the job, in front
-    const int n = (int)d.n;
-    bool last;
+    ScatterJob job;
+    job.read_stream<MEM_DW>(s_in);              // the job's header
+    int n = (int)job.n;
+    if (n > N_MAX) {                            // refused: drop its data
+        job.status = ScatterStatus::N_TOO_LARGE;
+    DRAIN: for (int i = 0; i < 2 * n; i++) {
+#pragma HLS PIPELINE II=1
+            s_in.read();
+        }
+        n = 0;  job.n = 0;
+    }
     {
         hls::write_lock<block_t> ib(ind_blk);
     LOAD_IND: for (int i = 0; i < n; i++) {
 #pragma HLS PIPELINE II=1
-            ib[i] = streamutils::read_boundary_word<frame_t, MEM_DW>(
-                        rd_data, last);
+            ib[i] = s_in.read();
         }
     }
     {
         hls::write_lock<block_t> xb(x_blk);
     LOAD_X: for (int i = 0; i < n; i++) {
 #pragma HLS PIPELINE II=1
-            xb[i] = streamutils::read_boundary_word<frame_t, MEM_DW>(
-                        rd_data, last);
+            xb[i] = s_in.read();
         }
     }
-    d.write_framed_stream<MEM_DW>(desc_out);    // blocks full: go
+    job.write_stream<MEM_DW>(job_out);          // blocks full: go
 }"""
 
 COMP_SRC = """
-static void scatter_compute(hls::stream<frame_t>& desc_in,
-                            hls::stream<frame_t>& desc_out,
+static void scatter_compute(hls::stream<word_t>& job_in,
+                            hls::stream<word_t>& job_out,
                             hls::stream_of_blocks<block_t>& ind_blk,
                             hls::stream_of_blocks<block_t>& x_blk,
                             hls::stream_of_blocks<block_t>& y_blk) {
-    ScatterDesc d;
-    d.read_framed_stream<MEM_DW>(desc_in);
-    const int n = (int)d.n;
+    ScatterJob job;
+    job.read_stream<MEM_DW>(job_in);
+    const int n = (int)job.n;
     bool bad = false;
     {
         hls::read_lock<block_t> ib(ind_blk);
@@ -1144,49 +1190,44 @@ static void scatter_compute(hls::stream<frame_t>& desc_in,
         }
     }
     if (bad) {
-        d.status = ScatterStatus::BAD_INDEX;
+        job.status = ScatterStatus::BAD_INDEX;
     }
-    d.write_framed_stream<MEM_DW>(desc_out);
+    job.write_stream<MEM_DW>(job_out);
 }"""
 
 STORE_SRC = """
-static void scatter_store(hls::stream<frame_t>& desc_in,
+static void scatter_store(hls::stream<word_t>& job_in,
                           hls::stream_of_blocks<block_t>& y_blk,
-                          hls::stream<frame_t>& wr_data) {
-    ScatterDesc d;
-    d.read_framed_stream<MEM_DW>(desc_in);
-    const int n = (d.status == ScatterStatus::OK) ? (int)d.n : 0;
-
-    MemWCmd wc;                                 // the write: y_addr, n words
-    wc.addr = d.y_addr;
-    wc.len = n;
-    wc.fwd_bursts = 1;
-    wc.write_framed_stream<MEM_DW>(wr_data);
-    d.write_framed_stream<MEM_DW>(wr_data);     // echoed after the write
+                          hls::stream<word_t>& s_out) {
+    ScatterJob job;
+    job.read_stream<MEM_DW>(job_in);
+    const int n = (job.status == ScatterStatus::OK) ? (int)job.n : 0;
+    job.n = n;
+    job.write_stream<MEM_DW>(s_out);    // header: status, words to follow
 
     hls::read_lock<block_t> yb(y_blk);
 STORE: for (int i = 0; i < n; i++) {
 #pragma HLS PIPELINE II=1
-        streamutils::write_boundary_word<frame_t, MEM_DW>(
-            wr_data, yb[i], i == n - 1);
+        s_out.write(yb[i]);
     }
 }"""
 
 
 def _pipe_src(ids, name):
-    return label(ids, L, 6.2, W, 0.3, f"demos/scatter/pipe/{name}: the task as in the demo, "
+    return label(ids, L, 6.2, W, 0.3, f"demos/scatter/stream/{name}: the task as in the demo, "
                  "without its LOOP_TRIPCOUNT pragmas; long lines wrapped.", sz=11)
 
 
 def s_load_code(ids):
     return [title_ph(ids, "The Load Task"),
-            colour_code(ids, L, 1.7, 7.4, LOAD_SRC, sz=8.5, role=ROLE2),
+            colour_code(ids, L, 1.7, 7.4, LOAD_SRC, sz=8, role=ROLE2),
             textbox(ids, 8.45, 1.75, 4.1, 4.3, [
-                kit.bullet("Reads the **job** first: n, and more (slide 43)", sz=14, spcBef=0),
-                kit.bullet("Section 1's two loops, unchanged, each into a block it has "
-                           "**acquired**", sz=14),
-                kit.bullet("rd_data is one stream: all of ind, then all of x.  That order is why "
-                           "ind needs a block", sz=14),
+                kit.bullet("Reads the **job's header** from s_in first: job_id and n (slide 43)",
+                           sz=14, spcBef=0),
+                kit.bullet("A job too big for a block is **refused**, but its 2n words are on the "
+                           "stream anyway: the load reads and drops them", sz=14),
+                kit.bullet("Section 1's two loops, each into a block it has **acquired**.  s_in "
+                           "carries all of ind, then all of x: why ind needs a block", sz=14),
                 kit.bullet("Passes the job on **after** both blocks are full (slide 44)",
                            sz=14)]),
             _pipe_src(ids, "scatter_load.h"), sldnum_ph(ids)]
@@ -1201,8 +1242,7 @@ def s_compute_code(ids):
                 kit.bullet("Two blocks read, one written, all three held for the loop", sz=14),
                 kit.bullet("It can release ind and x only when it can also release y: that is "
                            "slide 28's stall", sz=14),
-                kit.bullet("Marks a bad index in the job, for the store and the response",
-                           sz=14)]),
+                kit.bullet("Marks a bad index in the job, for the store", sz=14)]),
             _pipe_src(ids, "scatter_compute.h"), sldnum_ph(ids)]
 
 
@@ -1210,13 +1250,11 @@ def s_store_code(ids):
     return [title_ph(ids, "The Store Task"),
             colour_code(ids, L, 1.7, 7.4, STORE_SRC, sz=9, role=ROLE2),
             textbox(ids, 8.45, 1.75, 4.1, 4.3, [
-                kit.bullet("Takes the y block and streams it out **in order**, one word a cycle",
-                           sz=14, spcBef=0),
-                kit.bullet("The write goes where the **job** says: y_addr, and nothing at all "
-                           "for a bad job", sz=14),
-                kit.bullet("No waiting for the write to finish: the write mover and the "
-                           "response task do that, so the store can start the next job",
-                           sz=14)]),
+                kit.bullet("Writes the job's **header** first: its final status, and how many "
+                           "words follow", sz=14, spcBef=0),
+                kit.bullet("Then the y block, **in order**, one word a cycle", sz=14),
+                kit.bullet("A refused job, or one with a bad index: the header alone, with "
+                           "n = 0", sz=14)]),
             _pipe_src(ids, "scatter_store.h"), sldnum_ph(ids)]
 
 
@@ -1324,11 +1362,11 @@ def s_task_ii(ids):
 
 
 def s_task_ii_measured(ids):
-    R, jobs = M["pipe_rows"], [7, 8, 9]
-    t0 = R[jobs[0]]["r_first"] - 30
+    R, jobs = M["stream_rows"], [7, 8, 9]
+    t0 = R[jobs[0]]["in_first"] - 30
     colors = ["257DE0", "F47230", "00B894"]
-    lanes = [("load", "r_first", "ld_last"), ("compute", "cmp_first", "cmp_last"),
-             ("store", "st_first", "wr_bresp")]
+    lanes = [("load", "in_first", "in_last"), ("compute", "cmp_first", "cmp_last"),
+             ("store", "out_first", "out_last")]
     rows = []
     for name, a, b in lanes:
         spans = []
@@ -1337,35 +1375,35 @@ def s_task_ii_measured(ids):
             fg = TEXT if colors[k] == "F2A600" else WHITE
             spans.append((r[a] - t0, r[b] - t0, f"job {j}", colors[k], fg))
         rows.append((name, spans))
-    tmax = R[jobs[-1]]["wr_bresp"] - t0 + 40
+    tmax = R[jobs[-1]]["out_last"] - t0 + 40
     x, y, w, lab_w, row_h, gap = L, 2.25, W, 1.2, 0.5, 0.14
     scale = (w - lab_w) / tmax
     X = lambda t: x + lab_w + (t - t0) * scale
     j8, j9 = R[8], R[9]
-    lat = j8["wr_bresp"] - j8["r_first"] + 1
-    ii = j9["r_first"] - j8["r_first"]
+    lat = j8["latency"]
+    ii = j9["in_first"] - j8["in_first"]
     out = [title_ph(ids, "The Scatter, Measured"),
            *gantt(ids, rows, tmax, [], x=x, y=y, w=w, lab_w=lab_w, row_h=row_h, gap=gap)[:-1]]
-    # II: between two jobs' first reads, above the load lane
+    # II: between two jobs' first words in, above the load lane
     ya = y - 0.25
-    out += [arrow(ids, X(j8["r_first"]), ya, X(j9["r_first"]), ya, VIOLET, lw=1.5),
-            arrow(ids, X(j9["r_first"]), ya, X(j8["r_first"]), ya, VIOLET, lw=1.5),
-            label(ids, X(j8["r_first"]), ya - 0.36, X(j9["r_first"]) - X(j8["r_first"]), 0.3,
+    out += [arrow(ids, X(j8["in_first"]), ya, X(j9["in_first"]), ya, VIOLET, lw=1.5),
+            arrow(ids, X(j9["in_first"]), ya, X(j8["in_first"]), ya, VIOLET, lw=1.5),
+            label(ids, X(j8["in_first"]), ya - 0.36, X(j9["in_first"]) - X(j8["in_first"]), 0.3,
                   f"II = {ii:,}", sz=13, color=VIOLET, b=True, align="ctr")]
-    # latency: job 8, first read to last write response, below the store lane
+    # latency: job 8, first word in to last word out, below the store lane
     yl = y + 3 * (row_h + gap) + 0.12
-    out += [arrow(ids, X(j8["r_first"]), yl, X(j8["wr_bresp"]), yl, TEAL, lw=1.5),
-            arrow(ids, X(j8["wr_bresp"]), yl, X(j8["r_first"]), yl, TEAL, lw=1.5),
-            label(ids, X(j8["r_first"]), yl + 0.04, X(j8["wr_bresp"]) - X(j8["r_first"]), 0.3,
+    out += [arrow(ids, X(j8["in_first"]), yl, X(j8["out_last"]), yl, TEAL, lw=1.5),
+            arrow(ids, X(j8["out_last"]), yl, X(j8["in_first"]), yl, TEAL, lw=1.5),
+            label(ids, X(j8["in_first"]), yl + 0.04, X(j8["out_last"]) - X(j8["in_first"]), 0.3,
                   f"latency of job 8 = {lat:,}", sz=13, color=TEAL, b=True, align="ctr")]
-    b = M["pipe"]["busy"]
-    out += [band(ids, f"Stages: load {b['load']:,}, compute {b['compute']}, store "
-                      f"{b['write port']} (to the last write response).  II = the load's "
-                      f"**{ii:,}**; latency ≈ their sum, **{lat:,}**.", y=4.75, h=0.62, sz=14),
-            label(ids, L, 5.5, W, 0.6, "Compute and store sit idle half of each period: the "
-                  "load, at the read port, paces the pipeline.  A faster compute would shorten "
-                  "the latency, not the II.", sz=14, color=TEXT),
-            label(ids, L, 6.15, W, 0.3, PIPE_MEASURED + "  Jobs 7–9, n = 512; a few cycles "
+    b = M["stream"]["busy"]
+    out += [band(ids, f"Stages: load {b['load']:,}, compute {b['compute']}, store {b['store']}.  "
+                      f"II = the load's **{ii:,}**; latency ≈ their sum, **{lat:,}**.", y=4.75,
+                 h=0.62, sz=14),
+            label(ids, L, 5.5, W, 0.6, "s_in carries 2n + 3 words a job, so the load paces the "
+                  "pipeline, and compute and store sit idle half of each II.  A faster compute "
+                  "would shorten the latency, not the II.", sz=14, color=TEXT),
+            label(ids, L, 6.15, W, 0.3, S2_MEASURED + "  Jobs 7–9, n = 512; a few cycles "
                   "between stages are the handshakes.", sz=11),
             sldnum_ph(ids)]
     return out
@@ -1418,15 +1456,17 @@ def s_iiq_solution(ids):
 
 def s_needs_job(ids):
     rows = [["Task", "Needs from the job"],
-            ["load", "n"], ["compute", "n; sets status if an index is bad"],
-            ["store", "y_addr, n, status"], ["response", "job_id, status"]]
+            ["load", "n; refuses a job too big"], ["compute", "n; sets status if an index is bad"],
+            ["store", "status: how many words to send"], ["s_out", "job_id, status: which job, "
+                                                                 "and how it went"]]
     return [title_ph(ids, "Every Task Needs the Job"),
             col(ids, L, 6.3, [
                 "Each task works on a **different job**",
-                ("-", "No task can be told about its job on the side: by the time the store "
-                      "needs job k's y_addr, the command in hand is job k+2's"),
-                "So a small **descriptor** travels in front of each job's data",
-                ("-", "Four words: job_id, status, n, y_addr.  Section 4 does it properly"),
+                ("-", "No task can be told about its job on the side: while the store writes "
+                      "job k, the load is reading job k+2"),
+                "So the job's **header** travels with it: from s_in, task to task, onto s_out",
+                ("-", "Three words: job_id, status, n.  Section 3 adds where the data lives in "
+                      "memory"),
                 "Every job passes **every** task, even one that moves nothing",
                 ("-", "Refused: n = 0.  Bad index: stored as 0 words.  Skipping a task would "
                       "put the ping-pong pairs out of step")],
@@ -1468,8 +1508,8 @@ def s_blocks_practice(ids):
             textbox(ids, L, 2.25, W, 3.6, [
                 part("(a)", "Could **x** be a FIFO instead of a block?  What would it save, and "
                             "what would it tie together?", 15, spcBef=0),
-                part("(b)", "If the read mover delivered ind and x **interleaved**, ind[0], "
-                            "x[0], ind[1], x[1], …, which pairs could become FIFOs?", 15),
+                part("(b)", "If s_in carried ind and x **interleaved**, ind[0], x[0], ind[1], "
+                            "x[1], …, which pairs could become FIFOs?", 15),
                 part("(c)", "For the **scatter-add**, y[ind[i]] += x[i], with repeated "
                             "indices, does any of your answers change?", 15)]),
             homework(ids, "Blocks or streams"),
@@ -1480,14 +1520,14 @@ def s_blocks_solution(ids):
     return [title_ph(ids, "Blocks or Streams?"), pill(ids, "SOLUTION"),
             textbox(ids, L, 1.7, 7.2, 4.4, [
                 part("(a)", "Yes: x is read in order, x[i] with ind[i].  It saves two blocks of "
-                            "BRAM.  But the compute now runs **in step with the read port**, and "
-                            "a stall after it, like slide 28's, stops the memory reads", 15,
+                            "BRAM.  But the compute now runs **in step with s_in**, and a stall "
+                            "after it, like slide 28's, stops the input", 15,
                      spcBef=0),
                 part("(b)", "**ind and x** both: each pair arrives together.  Only y must be a "
                             "block (homework Q2(d))", 15),
                 part("(c)", "No: y is still written in any order, so still a block, and the "
                             "store still waits for the last write.  What changes is the "
-                            "**compute**: a read-modify-write.  Section 6", 15)]),
+                            "**compute**: a read-modify-write, beyond this unit", 15)]),
             errcard(ids, 8.25, 1.75, 4.3, 1.25, "Common error", [
                 "\"x must be a block because ind is.\"  Each channel is decided by its own "
                 "write and read order."], sz=13),
@@ -1495,16 +1535,18 @@ def s_blocks_solution(ids):
 
 
 def s_s2_next(ids):
-    p, u = M["pipe"], M["util"][512]
+    st, p = M["stream"], M["pipe"]
     return [title_ph(ids, "Where We Are Going"),
             col(ids, L, W, [
-                "The tasks exist, joined by ping-pong pairs",
-                ("-", "Each phase can work on a different job"),
-                "Section 3: **how much do they overlap?**",
-                ("-", f"Measured: a job every **{p['period']:,}** cycles, against {u['span']:,} "
-                      "for one task"),
-                ("-", "The period, the latency, and which resource sets each"),
-                "Section 4: the descriptor and the framed movers, properly"],
+                "Three tasks on streams, joined by ping-pong pairs",
+                ("-", f"Measured: a job every **{st['period']:,}** cycles, set by s_in; latency "
+                      f"{st['latency']:,}"),
+                "Section 3: **memory in the pipeline**",
+                ("-", "A read mover in front of the load, a write mover after the store: five "
+                      "tasks"),
+                ("-", f"The job's header rides through the movers; the read port sets the pace, "
+                      f"a job every {p['period']:,}"),
+                "Section 4: deadlock"],
                 y=1.75, h=3.5, sz=18, sub=15),
             band(ids, "A ping-pong pair lets two tasks overlap; it cannot make the slower one "
                       "faster.", y=5.45, h=0.6, sz=16),

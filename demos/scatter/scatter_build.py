@@ -49,13 +49,19 @@ class Design:
     kernel  the HLS top that is synthesized and driven under XSI, and the stem of its source
     src     the directory holding <kernel>.cpp, its headers and both testbenches
     loops   the synthesis loop labels to print the II of
-    probes  which timing analysis reads its waveform: "seq" or "pipe" (scatter_timing.py)
+    probes  which timing analysis reads its waveform: "seq", "pipe" or "stream"
+            (scatter_timing.py).  "stream" also means the design has no memory: its jobs go in
+            on s_in and come out on s_out, and that is what is checked
     """
     name: str
     kernel: str
     src: str
     probes: str
     loops: tuple[str, ...] = ()
+
+    @property
+    def stream(self) -> bool:
+        return self.probes == "stream"
 
 
 # ---------------------------------------------------------------- headers --
@@ -121,6 +127,12 @@ class VectorsStep(BuildStep):
         jobs = golden.test_jobs()
         d = config.root_dir / "results" / self.d.name / "vectors"
         shutil.rmtree(d, ignore_errors=True)
+        if self.d.stream:                       # no memory: each job's words on s_in
+            bursts = golden.in_bursts(jobs)
+            golden.write_raw(d / "s_in.bin", np.concatenate(bursts))       # C simulation
+            write_burst_bundle([b.astype(np.uint64) for b in bursts], d / "s_in")  # XSI: a job each
+            print(golden.summary(jobs))
+            return {"vectors": d}
         mem, cmds = golden.memory_image(jobs), golden.cmd_words(jobs)
         golden.write_raw(d / "mem_in.bin", mem)              # C simulation
         golden.write_raw(d / "cmds.bin", cmds)
@@ -128,6 +140,20 @@ class VectorsStep(BuildStep):
         write_burst_bundle([c.astype(np.uint64) for c in golden.cmd_bursts(jobs)], d / "s_cmd")
         print(golden.summary(jobs))
         return {"vectors": d}
+
+
+def verify_stream(design: str, stage: str, words: np.ndarray, root: Path) -> Path:
+    """scatter_stream: check every word of s_out; write the report; fail on a mismatch."""
+    jobs = golden.test_jobs()
+    fails = golden.check_stream(jobs, words)
+    report = root / "results" / design / f"verify_{stage}.json"
+    report.write_text(json.dumps({
+        "stage": stage, "jobs": len(jobs), "results": golden.stream_results(jobs, words),
+        "passed": not fails, "failures": fails}, indent=2) + "\n", encoding="utf-8")
+    if fails:
+        raise RuntimeError(f"{stage}: " + "; ".join(fails))
+    print(f"{stage}: every word of all {len(jobs)} jobs' results matches the golden")
+    return report
 
 
 def verify(design: str, stage: str, mem_out: np.ndarray, resp: np.ndarray, root: Path) -> Path:
@@ -180,8 +206,9 @@ class CSimStep(BuildStep):
         log = _run_vitis(config, "csim", self.d, live_output,
                          SCAT_IN_DIR=Path(vectors).as_posix(), SCAT_OUT_DIR=out.as_posix())
         (out / "vitis.log").write_text(log, encoding="utf-8")
-        if not (out / "resp.bin").exists():
-            raise RuntimeError(f"C simulation wrote no resp.bin:\n{log[-3000:]}")
+        want = "s_out.bin" if self.d.stream else "resp.bin"
+        if not (out / want).exists():
+            raise RuntimeError(f"C simulation wrote no {want}:\n{log[-3000:]}")
         return {"csim_dir": out}
 
 
@@ -198,6 +225,9 @@ class VerifyCSimStep(BuildStep):
 
     def run(self, config: BuildConfig, csim_dir, **_) -> dict:
         c = Path(csim_dir)
+        if self.d.stream:
+            return {"verify_csim": verify_stream(self.d.name, "csim",
+                                                 golden.read_raw(c / "s_out.bin"), config.root_dir)}
         return {"verify_csim": verify(self.d.name, "csim", golden.read_raw(c / "mem_out.bin"),
                                       golden.read_raw(c / "resp.bin"), config.root_dir)}
 
@@ -302,10 +332,12 @@ class XsiStep(BuildStep):
         for scenario, gap in SCENARIOS.items():
             vec = ws_dir / scenario                 # the run's vectors/ (WF_VECTORS_DIR)
             shutil.rmtree(vec, ignore_errors=True)
-            for name in ("mem_in", "s_cmd"):
+            for name in (("s_in",) if self.d.stream else ("mem_in", "s_cmd")):
                 shutil.copytree(Path(vectors) / name, vec / name)
+            out_words = (sum(len(b) for b in golden.out_bursts(jobs)) if self.d.stream
+                         else len(jobs) * golden.resp_nwords())
             write_run_params(vec, mem_words=golden.MEM_WORDS, cmd_gap=gap, n_cycles=N_CYCLES,
-                             resp_words=len(jobs) * golden.resp_nwords(), njobs=len(jobs))
+                             resp_words=out_words, njobs=len(jobs))
             vcd.unlink(missing_ok=True)             # never measure a previous run's waveform
             log = ws.run(vectors_dir=vec)           # builds the RTL and testbench once
             line = re.search(r"SCATTER_XSI: .*", log)
@@ -314,7 +346,7 @@ class XsiStep(BuildStep):
                 raise RuntimeError(f"XSI ran but wrote no {vcd.name}")
             d = out / scenario
             d.mkdir(parents=True)
-            for name in ("mem_out", "s_done"):
+            for name in (("s_out",) if self.d.stream else ("mem_out", "s_done")):
                 if not (vec / name).exists():
                     raise RuntimeError(f"XSI wrote no vectors/{name}:\n{log[-3000:]}")
                 shutil.copytree(vec / name, d / name)
@@ -340,6 +372,11 @@ class VerifyXsiStep(BuildStep):
         reports = {}
         for scenario in SCENARIOS:
             d = Path(xsi_dir) / scenario
+            if self.d.stream:
+                words = np.concatenate(read_burst_bundle(d / "s_out")).astype(np.uint32)
+                reports[scenario] = verify_stream(self.d.name, f"xsi_{scenario}", words,
+                                                  config.root_dir)
+                continue
             mem = np.concatenate(read_burst_bundle(d / "mem_out")).astype(np.uint32)
             resp = np.concatenate(read_burst_bundle(d / "s_done")).astype(np.uint32)
             reports[scenario] = verify(self.d.name, f"xsi_{scenario}", mem, resp,
@@ -366,8 +403,8 @@ class TimingStep(BuildStep):
         rows = {}
         for scenario in SCENARIOS:
             d = Path(xsi_dir) / scenario
-            measure = (scatter_timing.measure_seq if self.d.probes == "seq"
-                       else scatter_timing.measure_pipe)
+            measure = {"seq": scatter_timing.measure_seq, "pipe": scatter_timing.measure_pipe,
+                       "stream": scatter_timing.measure_stream}[self.d.probes]
             res = measure(
                 d / f"{self.d.kernel}_trace.vcd", self.d.kernel, jobs, golden.N_MAX,
                 len(golden.cmd_bursts(jobs)[0]), golden.resp_nwords(), out,

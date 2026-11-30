@@ -83,5 +83,23 @@ class ScatterResp(DataList):
     include_dir = INCLUDE_DIR
 
 
+class ScatterJob(DataList):
+    """scatter_stream only.  A job's header on the streams, and its descriptor between tasks.
+
+    On ``s_in`` it heads the job: ``n`` indices then ``n`` samples follow, and ``status`` is OK.
+    The load task passes it to the compute task, which passes it to the store task, each after
+    the blocks it hands over are full.  On ``s_out`` it heads the job's result, with the final
+    ``status`` and ``n`` set to the number of output words that follow: ``n`` for a good job,
+    0 for a refused one or one with a bad index.
+    """
+
+    elements = {
+        "job_id": {"schema": Word32, "description": "Chosen by the host; echoed on s_out"},
+        "status": {"schema": ScatterStatusField, "description": "OK in; the outcome out"},
+        "n":      {"schema": Word32, "description": "In: elements.  Out: words that follow"},
+    }
+    include_dir = INCLUDE_DIR
+
+
 #: The kernel's own messages.  The memory commands (MRCmd, MWCmd) come from waveflow.
-SCHEMA_CLASSES = [ScatterStatusField, ScatterCmd, ScatterDesc, ScatterResp]
+SCHEMA_CLASSES = [ScatterStatusField, ScatterCmd, ScatterDesc, ScatterResp, ScatterJob]
