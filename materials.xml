@@ -55,6 +55,11 @@
         title="In-class exercise: unrolling a dot product"/>
   <item id="fir" unit="Unit 8:  Loop Unrolling and Memory"/>
 
+  <!-- Unit 10's running example: the sequential and pipelined scatter.  Its
+       deck cites it from the demo slide; the unit is given here too, so the
+       demo does not wait on a course package rebuild to find its unit. -->
+  <item id="scatter" unit="Unit 10:  Task-Level Pipelining"/>
+
   <!-- Clocked SystemVerilog modules with their testbenches. -->
   <item id="simp_fun"><slides deck="fsm"/></item>
 
