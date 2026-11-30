@@ -1536,7 +1536,8 @@ def s_blocks_solution(ids):
             textbox(ids, L, 1.7, 7.2, 4.4, [
                 part("(a)", "Yes: x is read in order, x[i] with ind[i].  It saves two blocks of "
                             "BRAM.  But the compute now runs **in step with s_in**, and a stall "
-                            "after it, like slide 28's, stops the input", 15,
+                            "after it, like slide 28's, stops the input.  And the job must now "
+                            "go **before** x (section 4)", 15,
                      spcBef=0),
                 part("(b)", "**ind and x** both: each pair arrives together.  Only y must be a "
                             "block (homework Q2(d))", 15),
@@ -2079,6 +2080,385 @@ def s_s3_next(ids):
             sldnum_ph(ids)]
 
 
+# ============================================================ section 4 ======
+GRAPH_FILL, GRAPH_LINE = TINT, VIOLET
+
+
+def _node(ids, x, y, name, w=1.2, h=0.55, fill=None, fg=TEXT, sz=13):
+    return shape(ids, x, y, w, h, fill=fill or GRAPH_FILL, line=GRAPH_LINE, lw=1.0,
+                 prst="roundRect", adj=15000,
+                 paras=[para(t, sz=sz, color=fg, b=True, align="ctr") for t in name.split("\n")])
+
+
+def _fifo(ids, x, y, name, w=1.2, h=0.45, sz=11):
+    return shape(ids, x, y, w, h, fill=TEALTINT, line=TEAL, lw=1.0,
+                 paras=[para(name, sz=sz, color=TEXT, align="ctr")])
+
+
+MEAN_SRC = """
+static const int N = 512;
+
+void split(hls::stream<int>& x_in, hls::stream<int>& to_mean,
+           hls::stream<int>& to_sub) {
+    for (int i = 0; i < N; i++) {
+        int x = x_in.read();
+        to_mean.write(x);
+        to_sub.write(x);              // the bypass: a FIFO of depth 2
+    }
+}
+
+void mean(hls::stream<int>& in, hls::stream<int>& m_out) {
+    int acc = 0;
+    for (int i = 0; i < N; i++)
+        acc += in.read();
+    m_out.write(acc / N);             // only after all N samples
+}
+
+void subtract(hls::stream<int>& m_in, hls::stream<int>& x_in,
+              hls::stream<int>& y_out) {
+    int m = m_in.read();              // first, the mean
+    for (int i = 0; i < N; i++)
+        y_out.write(x_in.read() - m);
+}"""
+
+ROLE_MEAN = {"to_mean": TEAL, "to_sub": AMBER, "m_out": VIOLET, "m_in": VIOLET}
+
+
+def _mean_graph(ids, x0=7.35, y0=2.3, wait=False):
+    """split, mean, subtract and the bypass FIFO; with *wait*, the cycle of waits instead."""
+    sx, mx, ux = x0, x0 + 2.0, x0 + 4.0
+    out = [_node(ids, sx, y0 + 0.8, "split"), _node(ids, mx, y0, "mean"),
+           _node(ids, ux, y0 + 0.8, "subtract"),
+           _fifo(ids, mx, y0 + 1.65, "bypass, depth 2")]
+    out += [arrow(ids, sx + 1.2, y0 + 0.95, mx, y0 + 0.3, TEAL, lw=1.75),
+            arrow(ids, mx + 1.2, y0 + 0.3, ux, y0 + 0.95, VIOLET, lw=1.75),
+            label(ids, mx + 1.25, y0 + 0.1, 0.5, 0.3, "m", sz=12, color=VIOLET, b=True),
+            arrow(ids, sx + 1.2, y0 + 1.2, mx, y0 + 1.87, AMBER, lw=1.75),
+            arrow(ids, mx + 1.2, y0 + 1.87, ux, y0 + 1.2, AMBER, lw=1.75),
+            label(ids, sx + 1.3, y0 + 0.4, 0.4, 0.3, "x", sz=12, color=TEAL, b=True)]
+    return out
+
+
+def s_mean_kernel(ids):
+    return [title_ph(ids, "Subtract the Mean"),
+            colour_code(ids, L, 1.65, 6.3, MEAN_SRC, sz=8.5, role=ROLE_MEAN),
+            label(ids, 7.35, 1.7, 5.2, 0.6, "y[i] = x[i] − mean(x): homework Q2(b), as three "
+                  "tasks", sz=14, color=TEXT),
+            *_mean_graph(ids),
+            textbox(ids, 7.35, 4.6, 5.2, 1.5, [
+                kit.bullet("**mean** can emit m only after all N samples", sz=14, spcBef=0),
+                kit.bullet("**subtract** needs m before its first output", sz=14),
+                kit.bullet("Every task is correct on its own", sz=14)]),
+            sldnum_ph(ids)]
+
+
+def s_mean_hangs(ids):
+    rows = [["Step", "split", "mean", "subtract"],
+            ["1", "x[0] to both", "adds x[0]", "waits for m"],
+            ["2", "x[1] to both: bypass **full**", "adds x[1]", "waits for m"],
+            ["3", "x[2] to mean, then ^^blocked^^ on the bypass", "adds x[2]; waits for x[3]",
+             "waits for m"]]
+    tx, ty = 8.15, 2.05
+    sp, su, me = (tx, ty), (tx + 3.2, ty), (tx + 1.6, ty + 1.9)
+    out = [title_ph(ids, "It Hangs"),
+           table(ids, L, 1.8, [0.6, 3.1, 1.85, 1.3], rows, rowh=[0.42, 0.42, 0.42, 0.62], sz=12),
+           _node(ids, *sp, "split", fill=kit.AMBERTINT),
+           _node(ids, *su, "subtract", fill=kit.AMBERTINT),
+           _node(ids, *me, "mean", fill=kit.AMBERTINT),
+           arrow(ids, sp[0] + 1.2, sp[1] + 0.27, su[0], su[1] + 0.27, AMBER, lw=2.0),
+           label(ids, sp[0] + 1.1, sp[1] - 0.33, 2.2, 0.3, "bypass full", sz=11, color=AMBER,
+                 b=True, align="ctr"),
+           arrow(ids, su[0] + 0.5, su[1] + 0.55, me[0] + 1.0, me[1], AMBER, lw=2.0),
+           label(ids, su[0] + 0.55, su[1] + 0.95, 1.6, 0.3, "no m yet", sz=11, color=AMBER,
+                 b=True),
+           arrow(ids, me[0] + 0.2, me[1], sp[0] + 0.7, sp[1] + 0.55, AMBER, lw=2.0),
+           label(ids, sp[0] - 0.55, sp[1] + 0.95, 1.6, 0.3, "no x[3]", sz=11, color=AMBER,
+                 b=True, align="r"),
+           label(ids, tx - 0.2, ty + 2.6, 4.6, 0.3, "Arrows: \"waits for\"", sz=11,
+                 align="ctr"),
+           band(ids, "Every task waits for another.  Nothing moves, and nothing reports an "
+                     "error: a **deadlock**.", y=5.45, h=0.6, sz=16),
+           sldnum_ph(ids)]
+    return out
+
+
+def s_mean_testing(ids):
+    return [title_ph(ids, "Why Testing Misses It"),
+            col(ids, L, 6.6, [
+                "It depends on n",
+                ("-", "N ≤ 3 works: mean has every sample before split blocks.  N = 512 hangs"),
+                "C simulation passes",
+                ("-", "In Vitis's C model an hls::stream has **no depth limit**: the bypass "
+                      "holds all N, and nothing ever blocks"),
+                "The RTL hangs",
+                ("-", "No error and no wrong answer: the outputs just stop"),
+                ("-", "Our XSI testbenches run to a cycle limit, and report a hang as missing "
+                      "output words")],
+                y=1.75, h=4.0, sz=16, sub=14),
+            errcard(ids, 7.75, 1.85, 4.8, 1.2, "So", [
+                "Test with the **largest** job, in **RTL**.  A passing C simulation says "
+                "nothing about deadlock."], sz=14),
+            card(ids, 7.75, 3.25, 4.8, 1.15, [
+                para("**Section 2's C-sim trap, reversed**", sz=14, color=TEXT, spcAft=3),
+                para("There, C simulation failed and the RTL was right.  Here, C simulation "
+                     "passes and the RTL hangs.", sz=13, color=TEXT)]),
+            sldnum_ph(ids)]
+
+
+def s_mean_fix(ids):
+    x1, x2, y0 = L, 6.9, 2.35
+    out = [title_ph(ids, "Two Fixes"),
+           label(ids, x1, 1.7, 5.6, 0.35, "**1. A bypass that holds a whole job**", sz=15,
+                 color=TEXT),
+           lo.code(ids, x1, 2.1, 5.6, "hls_thread_local hls::stream<int, N> to_sub;", sz=11),
+           textbox(ids, x1, 2.75, 5.6, 1.4, [
+               kit.bullet("Same three tasks; the bypass now holds all N while mean adds", sz=13,
+                          spcBef=0),
+               kit.bullet("Costs a FIFO of N words: a BRAM", sz=13)]),
+           label(ids, x2, 1.7, 5.65, 0.35, "**2. Buffer x in a block: no cycle at all**",
+                 sz=15, color=TEXT),
+           _node(ids, x2, y0, "load + sum", w=1.6, fill=PH_TINT[PH_LOAD]),
+           _node(ids, x2 + 3.0, y0, "subtract", w=1.6, fill=PH_TINT[PH_COMP]),
+           arrow(ids, x2 + 1.6, y0 + 0.18, x2 + 3.0, y0 + 0.18, VIOLET, lw=1.75),
+           label(ids, x2 + 1.6, y0 - 0.3, 1.4, 0.3, "x block", sz=11, color=VIOLET, b=True,
+                 align="ctr"),
+           arrow(ids, x2 + 1.6, y0 + 0.42, x2 + 3.0, y0 + 0.42, TEAL, lw=1.5),
+           label(ids, x2 + 1.6, y0 + 0.45, 1.4, 0.3, "m, after", sz=11, color=TEAL, b=True,
+                 align="ctr"),
+           textbox(ids, x2, 3.2, 5.65, 1.2, [
+               kit.bullet("The load sums as x arrives, then sends m once the block is full: "
+                          "Q2(b)'s answer, with section 2's pattern", sz=13, spcBef=0),
+               kit.bullet("A chain: nothing splits, nothing rejoins", sz=13)]),
+           band(ids, "Where paths split and rejoin, the shorter path must hold everything the "
+                     "longer one holds back before its first output.", y=5.0, h=0.75, sz=15),
+           sldnum_ph(ids)]
+    return out
+
+
+def s_why_cycles(ids):
+    return [title_ph(ids, "When Can Tasks Deadlock?"),
+            col(ids, L, 6.9, [
+                "A task blocks for one of two reasons",
+                ("-", "An **empty input**: it waits for the task upstream"),
+                ("-", "A **full output**: it waits for the task downstream"),
+                "A deadlock is a **cycle of waits**",
+                "One channel cannot be both empty and full",
+                ("-", "Two tasks cannot block each other across one channel"),
+                "So a deadlock needs a cycle in the **undirected** graph of channels"],
+                y=1.75, h=4.0, sz=16, sub=14),
+            card(ids, 8.0, 1.85, 4.55, 1.2, [
+                para("**No cycle, no deadlock**", sz=15, color=TEXT, spcAft=3),
+                para("A chain or a tree of tasks, one channel per edge, cannot deadlock, at "
+                     "any FIFO depth.", sz=13, color=TEXT)]),
+            errcard(ids, 8.0, 3.25, 4.55, 1.15, "But", [
+                "A cycle is **necessary**, not sufficient.  Each one has to be checked."],
+                sz=13),
+            band(ids, "Draw the graph, ignore the arrows, and look for loops.", y=5.55, h=0.6,
+                 sz=16),
+            sldnum_ph(ids)]
+
+
+def _mini(ids, x, y, kind):
+    """A small graph of one shape of cycle, about 3.5 wide."""
+    out = []
+    if kind == "reconverge":
+        out += [_node(ids, x, y + 0.45, "A", w=0.7, h=0.45), _node(ids, x + 1.4, y, "B", w=0.7,
+                                                                    h=0.45),
+                _node(ids, x + 1.4, y + 0.9, "C", w=0.7, h=0.45),
+                _node(ids, x + 2.8, y + 0.45, "D", w=0.7, h=0.45),
+                arrow(ids, x + 0.7, y + 0.6, x + 1.4, y + 0.22, TEAL, lw=1.5),
+                arrow(ids, x + 0.7, y + 0.8, x + 1.4, y + 1.12, TEAL, lw=1.5),
+                arrow(ids, x + 2.1, y + 0.22, x + 2.8, y + 0.6, TEAL, lw=1.5),
+                arrow(ids, x + 2.1, y + 1.12, x + 2.8, y + 0.8, TEAL, lw=1.5)]
+    elif kind == "feedback":
+        out += [_node(ids, x + 0.3, y + 0.45, "P", w=0.7, h=0.45),
+                _node(ids, x + 2.4, y + 0.45, "C", w=0.7, h=0.45),
+                arrow(ids, x + 1.0, y + 0.57, x + 2.4, y + 0.57, TEAL, lw=1.5),
+                arrow(ids, x + 2.4, y + 0.78, x + 1.0, y + 0.78, AMBER, lw=1.5),
+                label(ids, x + 1.0, y + 0.2, 1.4, 0.3, "data", sz=10, align="ctr"),
+                label(ids, x + 1.0, y + 0.85, 1.4, 0.3, "credits", sz=10, color=AMBER,
+                      align="ctr")]
+    else:                                   # parallel channels
+        out += [_node(ids, x + 0.3, y + 0.45, "A", w=0.7, h=0.45),
+                _node(ids, x + 2.4, y + 0.45, "B", w=0.7, h=0.45),
+                arrow(ids, x + 1.0, y + 0.57, x + 2.4, y + 0.57, TEAL, lw=1.5),
+                arrow(ids, x + 1.0, y + 0.78, x + 2.4, y + 0.78, VIOLET, lw=1.5),
+                label(ids, x + 1.0, y + 0.2, 1.4, 0.3, "data", sz=10, align="ctr"),
+                label(ids, x + 1.0, y + 0.85, 1.4, 0.3, "header", sz=10, color=VIOLET,
+                      align="ctr")]
+    return out
+
+
+def s_cycle_shapes(ids):
+    cols = [("Reconvergence", "reconverge", "Paths split and rejoin: subtract the mean"),
+            ("Feedback", "feedback", "A path back upstream: credits, completions, a "
+                                     "response the host waits on"),
+            ("Parallel channels", "parallel", "Two channels between the same two tasks: data "
+                                              "and its header")]
+    out = [title_ph(ids, "Three Shapes of Cycle")]
+    for k, (name, kind, text) in enumerate(cols):
+        x = L + k * 4.0
+        out += [label(ids, x, 1.75, 3.7, 0.35, f"**{name}**", sz=15, color=TEXT, align="ctr"),
+                *_mini(ids, x + 0.1, 2.3, kind),
+                label(ids, x, 3.85, 3.7, 0.9, text, sz=13, color=TEXT, align="ctr")]
+    out += [band(ids, "The third is the easiest to miss: the task graph looks like a straight "
+                      "line.", y=5.3, h=0.6, sz=15),
+            sldnum_ph(ids)]
+    return out
+
+
+def s_scatter_parallel(ids):
+    x0, y0 = L + 0.3, 2.05
+    return [title_ph(ids, "Parallel Channels in the Scatter"),
+            _node(ids, x0, y0 + 0.3, "load", w=1.4, fill=PH_LOAD, fg=WHITE),
+            _node(ids, x0 + 3.4, y0 + 0.3, "compute", w=1.4, fill=PH_COMP, fg=WHITE),
+            arrow(ids, x0 + 1.4, y0 + 0.42, x0 + 3.4, y0 + 0.42, VIOLET, lw=1.75),
+            label(ids, x0 + 1.4, y0 + 0.08, 2.0, 0.3, "ind, x blocks", sz=11, color=VIOLET,
+                  b=True, align="ctr"),
+            arrow(ids, x0 + 1.4, y0 + 0.7, x0 + 3.4, y0 + 0.7, TEAL, lw=1.5),
+            label(ids, x0 + 1.4, y0 + 0.75, 2.0, 0.3, "job, after", sz=11, color=TEAL, b=True,
+                  align="ctr"),
+            textbox(ids, L, 3.4, 5.4, 1.9, [
+                kit.bullet("The load sends the job **after** the blocks; the compute reads it "
+                           "**before** them", sz=14, spcBef=0),
+                kit.bullet("Safe only because a block holds a **whole job**: the load never "
+                           "waits on the compute before it sends the job", sz=14)]),
+            card(ids, 6.65, 1.85, 5.9, 2.3, fill=kit.AMBERTINT, paras=[
+                para("^^Now make x a FIFO^^ (Blocks or Streams, (a))", sz=14, spcAft=4),
+                para("The load streams x into a FIFO of depth 2, then sends the job.  The "
+                     "compute waits for the job before reading any x.", sz=13, color=TEXT,
+                     spcAft=4),
+                para("Deadlock as soon as n > 2.  **Fix**: send the job **before** x.", sz=13,
+                     color=TEXT)]),
+            label(ids, 6.65, 4.3, 5.9, 0.9, "The rule at work again: on the x path the job is "
+                  "held back behind n words, so that path must hold n, or the job must go "
+                  "first.", sz=13, color=TEXT),
+            band(ids, "Parallel channels need the same order at both ends, or room for a whole "
+                      "job between them.", y=5.45, h=0.6, sz=15),
+            sldnum_ph(ids)]
+
+
+def s_starvation(ids):
+    return [title_ph(ids, "Starvation: A Token Never Comes"),
+            col(ids, L, 6.6, [
+                "A hang needs **no cycle** at all",
+                ("-", "A writes n words; B reads n + 1.  B waits forever"),
+                "In the scatter: a **refused** job",
+                ("-", "If the load skipped it, writing no blocks and no job, the compute would "
+                      "wait for blocks that never come"),
+                ("-", "Or pair the next job with the wrong blocks: wrong answers, then a hang"),
+                "Why every job passes every task, with n = 0 (slide 43)"],
+                y=1.75, h=4.0, sz=16, sub=14),
+            card(ids, 7.75, 1.85, 4.8, 1.4, [
+                para("**Count the tokens**", sz=15, color=TEXT, spcAft=3),
+                para("On every channel, per job, both ends must agree: the same number of "
+                     "words, blocks and headers, for **every kind** of job, refused ones "
+                     "included.", sz=13, color=TEXT)]),
+            band(ids, "From outside, starvation and deadlock look the same: nothing moves.",
+                 y=5.45, h=0.6, sz=16),
+            sldnum_ph(ids)]
+
+
+def s_checklist(ids):
+    rows = [["", "Capacity deadlock", "Starvation"],
+            ["What it is", "a cycle of tasks, each waiting on the next",
+             "a task waiting for a token never sent"],
+            ["Needs", "a cycle in the undirected graph", "nothing: even a chain"],
+            ["Check", "at each cycle: can the shorter path hold what the longer holds back?  "
+                      "Same order on parallel channels?",
+             "every channel: the same tokens per job at both ends, for every kind of job"],
+            ["Caught by", "RTL with the largest job (not C simulation)",
+             "every kind of job, in C simulation or RTL"]]
+    return [title_ph(ids, "A Checklist"),
+            table(ids, L, 1.75, [2.0, 5.0, 4.8], rows, rowh=[0.45, 0.55, 0.45, 0.8, 0.55],
+                  sz=13),
+            band(ids, "Blocking streams make results depend only on order, never on timing.  "
+                      "The price is that a mistake hangs.", y=5.1, h=0.7, sz=15),
+            sldnum_ph(ids)]
+
+
+DLQ = "Finding deadlocks"
+
+
+def _case(ids, x, y, tag, kind):
+    """One practice case: its graph, drawn small."""
+    out = [label(ids, x, y, 0.5, 0.3, f"**{tag}**", sz=14, color=VIOLET)]
+    if kind == "chain":
+        for k, n in enumerate("ABC"):
+            out.append(_node(ids, x + 0.6 + k * 1.3, y + 0.35, n, w=0.7, h=0.42))
+            if k < 2:
+                out.append(arrow(ids, x + 1.3 + k * 1.3, y + 0.56, x + 1.9 + k * 1.3, y + 0.56,
+                                 TEAL, lw=1.5))
+    elif kind == "diamond":
+        out += _mini(ids, x + 0.5, y + 0.15, "reconverge")
+    elif kind == "header":
+        out += _mini(ids, x + 0.3, y + 0.1, "parallel")
+    else:
+        out += _mini(ids, x + 0.3, y + 0.1, "feedback")
+    return out
+
+
+def s_dl_practice(ids):
+    return [title_ph(ids, "Finding Deadlocks"), pill(ids, "PRACTICE"),
+            label(ids, L, 1.65, W, 0.4, "Every FIFO has depth 2 unless stated; every task loops "
+                  "forever over jobs of n = 100.  Draw the undirected graph: is there a cycle?  "
+                  "Can it deadlock?", sz=13, color=TEXT),
+            *_case(ids, L, 2.2, "(a)", "chain"),
+            textbox(ids, L + 0.6, 3.05, 5.2, 0.7, [para(
+                "Each task reads a word, writes f(word)", sz=12, color=TEXT)]),
+            *_case(ids, 6.75, 2.2, "(b)", "diamond"),
+            textbox(ids, 7.35, 3.75, 5.2, 0.7, [para(
+                "A sends each x to B and C; B and C each write one word per word; D reads one "
+                "from each", sz=12, color=TEXT)]),
+            *_case(ids, L, 4.25, "(c)", "header"),
+            textbox(ids, L + 0.6, 5.4, 5.4, 0.8, [para(
+                "A writes n data words, then a header holding n.  B reads the header, then n "
+                "words", sz=12, color=TEXT)]),
+            *_case(ids, 6.75, 4.25, "(d)", "feedback"),
+            textbox(ids, 7.35, 5.4, 5.2, 0.8, [para(
+                "P sends a word only when it holds a credit; C returns one credit per word "
+                "read.  P starts with K = 0, or K = 4", sz=12, color=TEXT)]),
+            homework(ids, DLQ),
+            sldnum_ph(ids)]
+
+
+def s_dl_solution(ids):
+    rows = [["", "Cycle?", "Deadlock?", "Why"],
+            ["(a) chain", "no", "!!no!!", "No cycle, no capacity deadlock, at any depth"],
+            ["(b) split and rejoin", "yes", "!!no!!", "Each path passes one word per word: "
+                                                       "neither holds anything back"],
+            ["(c) header after data", "yes: two channels", "^^yes^^",
+             "A blocks after 2 words; B waits for the header.  Send it first"],
+            ["(d) credits", "yes: feedback", "K = 0: ^^yes^^; K = 4: !!no!!",
+             "K = 0: P waits forever.  K = 4: every word returns its credit"]]
+    return [title_ph(ids, "Finding Deadlocks"), pill(ids, "SOLUTION"),
+            table(ids, L, 1.75, [2.4, 2.0, 1.6, 5.8], rows, rowh=0.55, sz=13),
+            errcard(ids, L, 4.65, 5.6, 1.0, "Common error", [
+                "\"(b) has a cycle, so it deadlocks.\"  A cycle is only where to look."], sz=13),
+            card(ids, 6.65, 4.65, 5.9, 1.0, [
+                para("**(c) is the scatter's job FIFO**", sz=14, color=TEXT, spcAft=3),
+                para("with x as a FIFO: the header must go first, or the data path must hold "
+                     "a whole job.", sz=13, color=TEXT)]),
+            sldnum_ph(ids)]
+
+
+def s_unit_summary(ids):
+    u, st, p = M["util"][512], M["stream"], M["pipe"]
+    rows = [["Section", "Design", "A job every (n = 512)", "The idea"],
+            ["1. The sequential kernel", "scatter_seq", f"{u['span']:,}",
+             "one task, one phase at a time: every resource idle most of the job"],
+            ["2. Tasks on streams", "scatter_stream", f"{st['period']:,}",
+             "load, compute, store as tasks; ping-pong blocks; II = the busiest stage"],
+            ["3. Memory in the pipeline", "scatter_pipe", f"{p['period']:,}",
+             "data movers own the ports; the job rides with its data"],
+            ["4. Deadlock", "", "", "look for cycles; count the tokens"]]
+    return [title_ph(ids, "Summary"),
+            table(ids, L, 1.75, [3.0, 2.0, 2.2, 4.6], lo.ctr(rows), rowh=0.55, sz=13),
+            band(ids, "Split a job into tasks, join them with blocks, find the busiest stage, "
+                      "and keep every job in every task.", y=5.0, h=0.7, sz=15),
+            sldnum_ph(ids)]
+
+
 # --------------------------------------------------------------------- plan ---
 PLAN = [
     ("old", 1, None), ("old", 2, s_objectives), ("new", s_outline(0)),
@@ -2113,6 +2493,13 @@ PLAN = [
     ("new", s_hcmd_practice), ("new", s_hcmd_solution),
     ("new", s_time_practice), ("new", s_time_solution),
     ("new", s_demo_pipe), ("new", s_s3_next),
+    # section 4: deadlock
+    ("new", s_outline(3)),
+    ("new", s_mean_kernel), ("new", s_mean_hangs), ("new", s_mean_testing), ("new", s_mean_fix),
+    ("new", s_why_cycles), ("new", s_cycle_shapes), ("new", s_scatter_parallel),
+    ("new", s_starvation), ("new", s_checklist),
+    ("new", s_dl_practice), ("new", s_dl_solution),
+    ("new", s_unit_summary),
 ]
 EXPECTED = {1: "Unit 9", 2: "Learning Objectives"}
 

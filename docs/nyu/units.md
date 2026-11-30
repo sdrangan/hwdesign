@@ -62,12 +62,16 @@ machine and submitted to Gradescope. Units 10 and 11 are still being revised.
   * Demo:  [Histogram](../demos/histogram/), a free-running kernel on Waveflow's data movers:
     [one job at a time](../demos/histogram/simple.md), and the same kernel
     [behind memory-mapped queues](../demos/histogram/mmqueue.md)
-* Unit 10:  Task-Level Pipelining and Load-Compute-Store (in preparation)
-  * Overlapping the load, compute and store phases that the stereo lab runs one after the
-    other, with free-running tasks and the data movers of unit 9
-  * Demo:  [Scatter](../demos/scatter/), y[ind[i]] = x[i]:
-    [one phase at a time](../demos/scatter/seq.md), then
-    [load, compute and store overlapping](../demos/scatter/pipe.md)
+* Unit 10:  Task-Level Pipelining
+  * Lecture:  [[PDF]](https://github.com/sdrangan/hwdesign/tree/main/units/unit10_taskpipelining/taskpipelining.pdf) [[pptx]](https://github.com/sdrangan/hwdesign/tree/main/units/unit10_taskpipelining/taskpipelining.pptx)
+  * Load, compute and store as overlapping tasks, in four steps: the sequential kernel and
+    its idle resources; three tasks on streams, joined by ping-pong and ring buffers, with
+    task-level latency and II; memory behind the tasks, through data movers, with the job
+    carried with its data; and deadlock, found by looking for cycles and counting tokens
+  * Demo:  [Scatter](../demos/scatter/), y[ind[i]] = x[i], in three designs:
+    [one phase at a time](../demos/scatter/seq.md),
+    [three tasks on streams](https://github.com/sdrangan/hwdesign/tree/main/demos/scatter#designs),
+    and [three tasks with memory behind them](../demos/scatter/pipe.md)
   * Demo (reference):  [Histogram, overlapped](../demos/histogram/pipeline.md), the unit 9
     histogram with consecutive jobs overlapping, one descriptor per job
 * Unit 11:  Systolic Arrays (from Spring 2026, to be revised)
