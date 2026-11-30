@@ -94,7 +94,21 @@ def _load_measurements():
             "stream_rows": {r["job_id"]: r for r in stream["rows"]},
             "pp": _pingpong_numbers(pp),
             "bram": {d: json.loads((res / d / "synth.json").read_text(encoding="utf-8"))["bram"]
-                     for d in ("seq", "pipe", "stream")}}
+                     for d in ("seq", "pipe", "stream")},
+            "synth": {d: json.loads((res / d / "synth.json").read_text(encoding="utf-8"))
+                      for d in ("pipe", "stream")},
+            "iso_lat": _isolated_latency(res)}
+
+
+def _isolated_latency(res: Path) -> dict:
+    """One job of n = 512 alone: first word in to last word out.  scatter_pipe: its first read
+    beat to its last write response; scatter_stream: its first word on s_in to its last on s_out."""
+    out = {}
+    for d, a, b in (("pipe", "r_first", "wr_bresp"), ("stream", "in_first", "out_last")):
+        rows = json.loads((res / d / "timing_isolated.json").read_text(encoding="utf-8"))["rows"]
+        r = next(r for r in rows if r["n"] == 512 and r["status"] == "OK" and r["job_id"] > 5)
+        out[d] = r[b] - r[a] + 1
+    return out
 
 
 def _pingpong_numbers(ev):
@@ -1094,7 +1108,7 @@ def s_task_graph_mem(ids):
     names = [("control", SLATE, "builds the job"), ("read\nmover", "7F8FA6", None),
              ("load", PH_LOAD, None), ("compute", PH_COMP, None), ("store", PH_STORE, None),
              ("write\nmover", "7F8FA6", None), ("response", SLATE, "answers")]
-    out = [title_ph(ids, "The Task Graph")]
+    out = [title_ph(ids, "Five Tasks, and Two More")]
     xs = [L + k * (bw + gap) for k in range(len(names))]
     for x, (name, fill, sub) in zip(xs, names):
         lines = name.split("\n")
@@ -1120,14 +1134,15 @@ def s_task_graph_mem(ids):
             arrow(ids, xs[1] + bw / 2, y + h + 0.55, xs[1] + bw / 2, y + h, TEAL, lw=1.5),
             arrow(ids, xs[5] + bw / 2, y + h, xs[5] + bw / 2, y + h + 0.55, TEAL, lw=1.5),
             textbox(ids, L, 4.85, W, 1.3, [
-                kit.bullet("**Load, compute, store**: the three phases, joined by ping-pong "
-                           "pairs (violet)", sz=14, spcBef=0),
-                kit.bullet("**Control** turns a command into read commands; **response** turns "
-                           "the end of the write into the ScatterResp", sz=14),
-                kit.bullet("The **movers** are Waveflow's framed reader and writer: section 4",
-                           sz=14)]),
+                kit.bullet("**Load, compute, store**: section 2's three tasks, and their "
+                           "ping-pong pairs (violet).  Compute is unchanged", sz=14, spcBef=0),
+                kit.bullet("A **read mover** and a **write mover** own the two ports: five tasks "
+                           "on the data path", sz=14),
+                kit.bullet("**Control** turns the command into read commands; **response** turns "
+                           "the end of the write into the ScatterResp", sz=14)]),
             label(ids, L, 6.15, W, 0.3, "demos/scatter/pipe/: one header per task; teal "
-                  "arrows are FIFOs.", sz=11),
+                  "arrows are FIFOs.  The movers are Waveflow's framed reader and writer.",
+                  sz=11),
             sldnum_ph(ids)]
     return out
 
@@ -1553,6 +1568,517 @@ def s_s2_next(ids):
             sldnum_ph(ids)]
 
 
+# ============================================================ section 3 ======
+PIPE_MEASURED = ("Measured: demos/scatter, scatter_pipe under XSI, 100 MHz.  The testbench memory "
+                 "answers in a cycle.")
+MOVER, MOVERTINT = "7F8FA6", "ECEFF3"
+#: scatter_pipe's streams: the framed ones between tasks and movers teal, the pairs violet.
+ROLE3 = {**{t: TEAL for t in ("cmd_in", "rd_cmd", "rd_data", "wr_data", "wr_done", "resp_out",
+                              "desc_out", "desc_in")},
+         **{t: VIOLET for t in ("ind_blk", "x_blk", "y_blk")},
+         **{t: SLATE for t in ("m_rd",)}}
+
+
+def _chain(ids, x, y, items, h=0.62, gap=0.42):
+    """A row of boxes joined by arrows: items = [(text, width, fill, text colour, arrow colour)],
+    the arrow colour being the one into the next box."""
+    out, cx = [], x
+    for k, (txt, w, fill, fg, acol) in enumerate(items):
+        out.append(shape(ids, cx, y, w, h, fill=fill, line=None, prst="roundRect", adj=15000,
+                         paras=[para(t, sz=12, color=fg, b=True, align="ctr")
+                                for t in txt.split("\n")]))
+        if k < len(items) - 1:
+            out.append(arrow(ids, cx + w, y + h / 2, cx + w + gap, y + h / 2, acol, lw=1.75))
+        cx += w + gap
+    return out
+
+
+def s_s3_where(ids):
+    mem = ("memory", 1.15, TEALTINT, TEXT, SLATE)
+    tasks = [("load", 1.15, PH_LOAD, WHITE, VIOLET), ("compute", 1.3, PH_COMP, WHITE, VIOLET),
+             ("store", 1.15, PH_STORE, WHITE, SLATE)]
+    a = [mem] + tasks + [("memory", 1.15, TEALTINT, TEXT, SLATE)]
+    b = ([mem, ("read\nmover", 1.15, MOVER, WHITE, TEAL)] + tasks[:2] +
+         [("store", 1.15, PH_STORE, WHITE, TEAL), ("write\nmover", 1.15, MOVER, WHITE, SLATE),
+          ("memory", 1.15, TEALTINT, TEXT, SLATE)])
+    return [title_ph(ids, "Where Does the Data Come From?"),
+            label(ids, L, 1.7, W, 0.4, "Section 2 read s_in and wrote s_out.  In a real "
+                  "accelerator, ind and x are in memory, and y must go back there.", sz=16,
+                  color=TEXT),
+            label(ids, L, 2.3, W, 0.3, "**Option A**: the load and the store own the memory "
+                  "ports themselves", sz=14, color=TEXT),
+            *_chain(ids, L + 0.3, 2.7, a, gap=0.55),
+            label(ids, L, 3.65, W, 0.3, "**Option B**: data movers own the ports; the load and "
+                  "the store still see only streams", sz=14, color=TEXT),
+            *_chain(ids, L + 0.3, 4.05, b, gap=0.32),
+            band(ids, "Option A is section 2's pattern with memory in place of the streams.  "
+                      "Option B adds two tasks.  Why would we?", y=5.2, h=0.6, sz=15),
+            label(ids, L, 6.0, W, 0.3, "Violet arrows: ping-pong pairs.  Slate: an m_axi port.  "
+                  "Teal: a stream.", sz=11),
+            sldnum_ph(ids)]
+
+
+DIRECT_SRC = """
+static void scatter_load(const word_t* m_rd,          // owns the read port
+                         hls::stream<word_t>& cmd_in,
+                         hls::stream<word_t>& job_out,
+                         hls::stream_of_blocks<block_t>& ind_blk,
+                         hls::stream_of_blocks<block_t>& x_blk) {
+    ScatterCmd cmd;
+    cmd.read_stream<MEM_DW>(cmd_in);
+    const int n = (int)cmd.n;                         // (refusal as before)
+    {
+        hls::write_lock<block_t> ib(ind_blk);
+    LOAD_IND: for (int i = 0; i < n; i++) {
+#pragma HLS PIPELINE II=1
+            ib[i] = m_rd[cmd.ind_addr + i];            // a burst read
+        }
+    }
+    {
+        hls::write_lock<block_t> xb(x_blk);
+    LOAD_X: for (int i = 0; i < n; i++) {
+#pragma HLS PIPELINE II=1
+            xb[i] = m_rd[cmd.x_addr + i];
+        }
+    }
+    /* ... pass the job on, as in section 2 */
+}
+
+// in the top:
+#pragma HLS INTERFACE m_axi port=m_rd offset=off bundle=gmem0
+#pragma HLS stable variable=m_rd"""
+
+
+def s_direct(ids):
+    return [title_ph(ids, "Option A: The Load Owns the Port"),
+            colour_code(ids, L, 1.7, 7.4, DIRECT_SRC, sz=8.5, role={**ROLE3, "m_rd": SLATE}),
+            textbox(ids, 8.45, 1.75, 4.1, 4.3, [
+                kit.bullet("Section 2's load, with s_in.read() replaced by **reads of memory**",
+                           sz=14, spcBef=0),
+                kit.bullet("Vitis's textbook load–compute–store: m_axi **only** in the load and "
+                           "the store", sz=14),
+                kit.bullet("Allowed on a task if the pointer is **stable** with **offset=off**, "
+                           "and **one task owns each port** (unit 9)", sz=14),
+                kit.bullet("Here the load owns the read port and the store the write port: "
+                           "**if that is all you need, stop here**", sz=14)]),
+            label(ids, L, 6.2, W, 0.3, "A sketch: the demo does not build Option A.", sz=11),
+            sldnum_ph(ids)]
+
+
+def s_why_movers(ids):
+    rows = [["When", "Option A: the task owns m_axi", "Option B: a data mover"],
+            ["Several tasks need one port", "you write the arbiter", "the mover merges their "
+                                                                   "commands"],
+            ["The bus or its width changes", "every task that touches it changes",
+             "only the mover changes"],
+            ["m_axi inside a free-running task", "fragile: unit 9's RTL deadlocks",
+             "one small task, tested once"],
+            ["When is y in memory?", "the store must find out", "the mover's **completion** "
+                                                               "says so"],
+            ["Testing a kernel", "needs a bus model", "needs only streams"]]
+    return [title_ph(ids, "Why Data Movers Anyway?"),
+            label(ids, L, 1.7, W, 0.4, "Unit 9's reasons, again: a mover is a small task that "
+                  "**owns a port** and talks to everyone else in **streams**.", sz=15,
+                  color=TEXT),
+            table(ids, L, 2.25, [3.4, 4.1, 4.3], rows, rowh=0.46, sz=14),
+            band(ids, "Movers cost two tasks and some FIFOs.  They buy modularity, and one place "
+                      "for the bus to live.", y=5.3, h=0.6, sz=15),
+            sldnum_ph(ids)]
+
+
+def s_general(ids):
+    rows = [["", "Command", "Data", "Completion carries"],
+            ["Waveflow's movers", "MemRCmd, MemWCmd", "a stream", "the job, echoed (in-band)"],
+            ["AMD AXI DataMover", "address, length, **tag**", "AXI4-Stream", "the **tag**"],
+            ["AXI DMA, scatter-gather", "descriptors in memory", "AXI4-Stream",
+             "status written into the descriptor"],
+            ["NVMe SSD", "submission entry, **command ID**", "buffers in memory",
+             "a completion entry with the **command ID**"],
+            ["Network card", "descriptor rings", "packet buffers", "descriptor write-back"]]
+    return [title_ph(ids, "Not Just Waveflow"),
+            table(ids, L, 1.75, [3.0, 3.3, 2.2, 3.3], rows, rowh=0.46, sz=13),
+            card(ids, L, 4.7, W, 0.8, [
+                para("**Decoupled access/execute** (J. E. Smith, 1982): an access unit and an "
+                     "execute unit, joined only by queues.  Load–compute–store with movers is that "
+                     "idea.", sz=14, color=TEXT)], anchor="ctr"),
+            label(ids, L, 5.65, W, 0.55, "What is Waveflow's: the message formats, and carrying "
+                  "the job **through** the mover.  The command–data–completion shape, and a tag "
+                  "that names the job, are everywhere.", sz=14, color=TEXT),
+            sldnum_ph(ids)]
+
+
+def s_who_knows(ids):
+    ctl = ("control", 1.25, SLATE, WHITE, TEAL)
+    rm = ("read\nmover", 1.25, MOVER, WHITE, TEAL)
+    ld = ("load", 1.25, PH_LOAD, WHITE, TEAL)
+    xs = L + 0.2
+    out = [title_ph(ids, "How Does the Job Reach the Load?"),
+           col(ids, L, W, [
+               "Section 2's load read the job **and** its data from s_in",
+               ("-", "Now the read must be **requested** before any data comes: someone else "
+                     "must send the mover its commands, the **control** task"),
+               "So how does the **job** reach the load?"],
+               y=1.65, h=1.4, sz=16, sub=14),
+           label(ids, xs, 3.05, 5.6, 0.3, "**Side-band**: the job goes around the mover", sz=13,
+                 color=TEXT),
+           *_chain(ids, xs, 3.45, [ctl, rm, ld], gap=0.5),
+           arrow(ids, xs + 1.25 / 2, 3.45 + 0.62, xs + 2 * 1.75 + 1.25 / 2, 3.45 + 0.62, TEAL,
+                 lw=1.5, dash=True),
+           label(ids, xs + 1.0, 4.12, 3.0, 0.3, "job FIFO", sz=11, color=TEAL, b=True,
+                 align="ctr"),
+           label(ids, 6.9, 3.05, 5.6, 0.3, "**In-band**: the mover carries the job", sz=13,
+                 color=TEXT),
+           *_chain(ids, 6.9, 3.45, [ctl, rm, ld], gap=0.5),
+           label(ids, 6.9, 4.12, 5.5, 0.3, "[ MemRCmd | job | MemRCmd ]  →  [ job | ind | x ]",
+                 sz=11, color=TEAL, b=True, align="ctr"),
+           textbox(ids, L, 4.55, W, 0.9, [
+               kit.bullet("Both rely on the mover keeping **order**: job k's data comes back "
+                          "before job k+1's", sz=14, spcBef=0),
+               kit.bullet("Waveflow's movers are in-band (**fwd_bursts**); AXI DataMover is "
+                          "side-band, with a **tag** to check", sz=14)]),
+           band(ids, "In-band, the load's input looks exactly like section 2's s_in: "
+                     "[ job | ind | x ].", y=5.55, h=0.58, sz=15),
+           sldnum_ph(ids)]
+    return out
+
+
+def s_desc_path(ids):
+    rows = [["From", "To", "How the job travels"],
+            ["control", "read mover", "framed behind the first MemRCmd: \"relay 1 burst\""],
+            ["read mover", "load", "relayed unread, **ahead of ind**"],
+            ["load", "compute", "on a FIFO, once the ind and x blocks are full (section 2)"],
+            ["compute", "store", "on a FIFO, once the y block is full, with its status"],
+            ["store", "write mover", "framed behind the MemWCmd, ahead of y"],
+            ["write mover", "response", "held across the write; **echoed after the last B**"]]
+    return [title_ph(ids, "The Job's Path"),
+            table(ids, L, 1.75, [2.2, 2.2, 7.4], rows, rowh=0.44, sz=14),
+            card(ids, L, 5.0, W, 0.8, [
+                para("The movers never parse it: they count bursts by their **last** bit and pass "
+                     "them on.  ScatterDesc is four words: job_id, status, n and **y_addr**, "
+                     "the one field section 2 did not need.", sz=14, color=TEXT)]),
+            label(ids, L, 6.15, W, 0.3, "Details: docs › Demos › Scatter › Tasks and descriptor.",
+                  sz=11),
+            sldnum_ph(ids)]
+
+
+def s_done_in_memory(ids):
+    return [title_ph(ids, "Done Means in Memory"),
+            col(ids, L, 6.4, [
+                "The store finishes when it has handed y to the write mover",
+                ("-", "y is **not in memory yet**: it is in FIFOs and on the bus"),
+                "The write mover holds the job while it writes",
+                ("-", "and echoes it only after the memory's **last write response** (B)"),
+                "The **response** task turns that echo into the ScatterResp",
+                ("-", "the same response section 1 sent: the host cannot tell the designs "
+                      "apart")],
+                y=1.75, h=3.6, sz=16, sub=14),
+            card(ids, 7.45, 1.85, 5.1, 1.2, [
+                para("**A completion that names its job**", sz=14, color=TEXT, spcAft=3),
+                para("Section 1's MemComplete said only \"a write finished\".  With jobs "
+                     "overlapping, the response must say **which**.", sz=13, color=TEXT)]),
+            card(ids, 7.45, 3.25, 5.1, 0.95, fill=TEALTINT, paras=[
+                para("**The same as NVMe**", sz=14, color=TEXT, spcAft=3),
+                para("A completion entry carries the command ID it answers.", sz=13,
+                     color=TEXT)]),
+            band(ids, "The store is free for the next job while this one's writes are still "
+                      "in flight.", y=5.45, h=0.6, sz=15),
+            sldnum_ph(ids)]
+
+
+CONTROL_SRC = """
+static void scatter_control(hls::stream<word_t>& cmd_in,
+                            hls::stream<frame_t>& rd_cmd) {
+    ScatterCmd cmd;
+    cmd.read_stream<MEM_DW>(cmd_in);
+    const bool ok = (cmd.n <= N_MAX);
+
+    ScatterDesc d;                              // the job, for every later task
+    d.job_id = cmd.job_id;
+    d.status = ok ? ScatterStatus::OK : ScatterStatus::N_TOO_LARGE;
+    d.n = ok ? (int)cmd.n : 0;                  // refused: read and store nothing
+    d.y_addr = cmd.y_addr;
+
+    MemRCmd rc;
+    rc.addr = cmd.ind_addr;                     // read ind, after relaying the job
+    rc.len = d.n;
+    rc.fwd_bursts = 1;
+    rc.write_framed_stream<MEM_DW>(rd_cmd);
+    d.write_framed_stream<MEM_DW>(rd_cmd);
+    rc.addr = cmd.x_addr;                       // then x, relaying nothing
+    rc.fwd_bursts = 0;
+    rc.write_framed_stream<MEM_DW>(rd_cmd);
+}"""
+
+
+def s_control_code(ids):
+    return [title_ph(ids, "The Control Task"),
+            colour_code(ids, L, 1.7, 7.4, CONTROL_SRC, sz=9.5, role=ROLE3),
+            textbox(ids, 8.45, 1.75, 4.1, 4.3, [
+                kit.bullet("The only task that sees the **ScatterCmd**, and the one that "
+                           "refuses a job too big", sz=14, spcBef=0),
+                kit.bullet("Builds the job's descriptor, then frames it between the two read "
+                           "commands", sz=14),
+                kit.bullet("The read mover relays the job, then reads ind, then x: the load sees "
+                           "[ job | ind | x ]", sz=14),
+                kit.bullet("Owns no port.  Free as soon as the commands are queued, so the next "
+                           "job's reads wait only for the mover", sz=14)]),
+            label(ids, L, 6.2, W, 0.3, "demos/scatter/pipe/scatter_control.h, as in the demo; comments "
+                  "shortened.",
+                  sz=11),
+            sldnum_ph(ids)]
+
+
+def s_what_changed(ids):
+    rows = [["Task", "Section 2: on streams", "Section 3: with movers"],
+            ["load: the job", "job.read_stream(s_in)", "d.read_framed_stream(rd_data)"],
+            ["load: a word", "s_in.read()", "read_boundary_word(rd_data, last)"],
+            ["compute", "", "**unchanged**"],
+            ["store: the job", "job.write_stream(s_out)", "MemWCmd(y_addr, n), then the job, on "
+                                                          "wr_data"],
+            ["store: a word", "s_out.write(yb[i])", "write_boundary_word(wr_data, yb[i], last)"],
+            ["new", "", "control, response, two movers"]]
+    return [title_ph(ids, "What Changed"),
+            table(ids, L, 1.75, [2.3, 4.2, 5.3], rows, rowh=0.46, sz=14),
+            band(ids, "The three tasks barely change: the memory lives in the movers, and the job "
+                      "rides with the data.", y=5.2, h=0.6, sz=15),
+            label(ids, L, 6.0, W, 0.3, "demos/scatter/stream/ against demos/scatter/pipe/; the "
+                  "framed words carry a last bit, so a mover can count bursts.", sz=11),
+            sldnum_ph(ids)]
+
+
+def s_s3_measured(ids):
+    st, p = M["stream"], M["pipe"]
+    sy = M["synth"]
+    lat = M["iso_lat"]
+    bp, bs = p["busy"], st["busy"]
+    rows = [["n = 512", "scatter_stream", "scatter_pipe"],
+            ["II, back to back", f"{st['period']:,}", f"!!{p['period']:,}!!"],
+            ["latency, one job alone", f"{lat['stream']:,}", f"{lat['pipe']:,}"],
+            ["busy: load / compute / store", f"{bs['load']:,} / {bs['compute']} / {bs['store']}",
+             f"{bp['load']:,} / {bp['compute']} / {bp['store']}"],
+            ["busy: read port / write port", "", f"**{bp['read port']:,}** / {bp['write port']}"],
+            ["tasks; BRAM", f"3; {sy['stream']['bram']}", f"7; {sy['pipe']['bram']}"],
+            ["FF, LUT", f"{sy['stream']['ff']:,}, {sy['stream']['lut']:,}",
+             f"{sy['pipe']['ff']:,}, {sy['pipe']['lut']:,}"]]
+    return [title_ph(ids, "Memory in the Pipeline, Measured"),
+            table(ids, L, 1.7, [3.6, 3.0, 3.0], lo.ctr(rows), rowh=0.44, sz=13),
+            textbox(ids, 10.45, 1.75, 2.1, 3.2, [
+                para("The **read port** now sets the II: ind and x share it, 2n words in "
+                     "16-word bursts, one extra cycle each", sz=13, color=TEXT)]),
+            band(ids, f"Movers cost a few percent: II {st['period']:,} → {p['period']:,}, latency "
+                      f"{lat['stream']:,} → {lat['pipe']:,}.  The read port is the new "
+                      "bottleneck.", y=5.0, h=0.62, sz=15),
+            label(ids, L, 5.75, W, 0.3, "The stream's II is its input, 2n + 3 words on s_in; the "
+                  "memory design's is the same 2n words, plus the bursts' overhead.", sz=13,
+                  color=TEXT),
+            label(ids, L, 6.2, W, 0.3, "Measured: demos/scatter, scatter_stream and scatter_pipe "
+                  "under XSI, 100 MHz.  Latency: first word in to last word "
+                  "out (for scatter_pipe, to the last write response).", sz=11),
+            sldnum_ph(ids)]
+
+
+# Two hands-on practice pairs, from the unit's homework: the commands of a histogram pipeline,
+# and the timing of two jobs through the movers.
+HCMDQ = "Commands for a histogram pipeline"
+
+HIST_STRUCTS = """
+struct HistCmd {                 // from the host
+    ap_uint<64> data_addr;       // the samples: a BYTE address
+    ap_uint<64> cnt_addr;        // the counts: a BYTE address
+    ap_uint<32> ndata;           // how many 32-bit samples
+    ap_uint<16> nbins;           // how many 32-bit counts
+    ap_uint<16> job_id;
+};
+
+struct MemRCmd {                 // the read mover's command
+    ap_uint<32> addr;            // a 32-bit WORD offset
+    ap_uint<32> len;             // words to read
+    ap_uint<32> fwd_bursts;      // bursts to relay first
+};
+// MemWCmd: the same three fields, for the write mover"""
+
+
+def s_hcmd_practice(ids):
+    return [title_ph(ids, "Commands for a Histogram"), pill(ids, "PRACTICE"),
+            colour_code(ids, L, 1.7, 6.6, HIST_STRUCTS, sz=10, role={}),
+            textbox(ids, 7.65, 1.75, 4.9, 4.3, [
+                para("A histogram pipeline built like scatter_pipe: control, read mover, load, "
+                     "compute, store, write mover, response, the job carried **in-band**.",
+                     sz=14, color=TEXT, spcAft=6),
+                part("(a)", "Write the descriptor, **HistDesc**: which fields do the later "
+                            "tasks need?  Which can they do without?", 14, spcBef=0),
+                part("(b)", "Fill in the control task's **MemRCmd**.  What does it send on "
+                            "rd_cmd, in order?", 14),
+                part("(c)", "Fill in the store's **MemWCmd**.  What does it send on wr_data "
+                            "before the counts?", 14)]),
+            homework(ids, HCMDQ),
+            sldnum_ph(ids)]
+
+
+HIST_SOLN = """
+struct HistDesc {                // (a) what the later tasks need
+    ap_uint<16> job_id;          //   the response
+    ap_uint<16> nbins;           //   compute and store
+    ap_uint<32> ndata;           //   the load: how many samples
+    ap_uint<32> cnt_word;        //   the store: where the counts go
+};                               //   data_addr: only the control needs it
+
+d.job_id = cmd.job_id;    d.nbins = cmd.nbins;
+d.ndata = cmd.ndata;      d.cnt_word = cmd.cnt_addr >> 2;   // bytes -> words
+
+MemRCmd rc;                      // (b) the control task
+rc.addr = cmd.data_addr >> 2;    //   bytes -> 32-bit words
+rc.len = cmd.ndata;
+rc.fwd_bursts = 1;               //   relay one burst: the descriptor
+rc.write_framed_stream<32>(rd_cmd);
+d.write_framed_stream<32>(rd_cmd);
+
+MemWCmd wc;                      // (c) the store task
+wc.addr = d.cnt_word;  wc.len = d.nbins;  wc.fwd_bursts = 1;
+wc.write_framed_stream<32>(wr_data);
+d.write_framed_stream<32>(wr_data);       // echoed after the last B
+/* then the nbins counts */"""
+
+
+def s_hcmd_solution(ids):
+    return [title_ph(ids, "Commands for a Histogram"), pill(ids, "SOLUTION"),
+            colour_code(ids, L, 1.7, 7.6, HIST_SOLN, sz=9.5,
+                        role={"rd_cmd": TEAL, "wr_data": TEAL}),
+            textbox(ids, 8.6, 1.75, 3.95, 2.5, [
+                kit.bullet("**data_addr** is used once, by the control task, to read the "
+                           "samples: it need not go forward", sz=13, spcBef=0),
+                kit.bullet("Every **address** becomes a word offset: >> 2 for 32-bit words",
+                           sz=13),
+                kit.bullet("**fwd_bursts = 1**: the descriptor is one framed burst, ahead of the "
+                           "data", sz=13)]),
+            errcard(ids, 8.6, 4.4, 3.95, 1.2, "Common error", [
+                "Passing the byte address to the mover.  It reads four times too far into "
+                "memory, and no error says so."], sz=12),
+            sldnum_ph(ids)]
+
+
+TIMEQ = "Timing a job through the movers"
+
+
+def s_time_practice(ids):
+    return [title_ph(ids, "Timing Two Jobs"), pill(ids, "PRACTICE"),
+            textbox(ids, L, 1.65, 6.6, 4.5, [
+                para("scatter_pipe's tasks.  Two jobs of **n = 100** words arrive at t = 0.",
+                     sz=14, color=TEXT, spcAft=4),
+                kit.bullet("**Control**: 5 cycles per job to send its read command and "
+                           "descriptor", sz=13),
+                kit.bullet("**Read mover**: one command at a time.  It sends a request once it has "
+                           "the command and has finished the last job's data.  The first word "
+                           "returns **20 cycles** after the request, then one a cycle", sz=13),
+                kit.bullet("**Load**: fills its ping-pong buffer as words arrive, and releases "
+                           "it with the last", sz=13),
+                kit.bullet("**Compute** and **store**: n cycles each, once input and output "
+                           "buffers allow", sz=13),
+                kit.bullet("The memory acknowledges the last write **10 cycles** after the "
+                           "store's last word; the response goes out then", sz=13)]),
+            textbox(ids, 7.65, 1.7, 4.9, 4.4, [
+                part("(a)", "When does job 0's first word reach the load?  When is its "
+                            "buffer full?", 14, spcBef=0),
+                part("(b)", "When do its compute and store run?  When does its response go "
+                            "out?", 14),
+                part("(c)", "When does the mover request job 1, and when is job 1's response "
+                            "sent?", 14),
+                part("(d)", "What is the II, and what sets it?", 14),
+                part("(e)", "Let the mover send job 1's request as soon as it has it, while job "
+                            "0's data still streams.  What changes?", 14)]),
+            homework(ids, TIMEQ),
+            sldnum_ph(ids)]
+
+
+def _time_schedule(outstanding=False, n=100, ctl=5, lat=20, ack=10):
+    """The practice's rules, for two jobs.  Returns per job its events."""
+    jobs, rd_free, cmp_free, st_free = [], 0, 0, 0
+    for k in range(2):
+        c_end = ctl * (k + 1)
+        req = c_end if outstanding or k == 0 else max(c_end, rd_free)
+        first = max(req + lat, rd_free)
+        full = first + n
+        rd_free = full
+        c0 = max(full, cmp_free)
+        cmp_free = c0 + n
+        s0 = max(cmp_free, st_free)
+        st_free = s0 + n
+        jobs.append({"ctl": (c_end - ctl, c_end), "req": req, "first": first, "full": full,
+                     "cmp": (c0, c0 + n), "st": (s0, s0 + n), "resp": s0 + n + ack})
+    return jobs
+
+
+def s_time_solution(ids):
+    J = _time_schedule()
+    E = _time_schedule(outstanding=True)
+    cols = ["257DE0", "F47230"]
+    gray = ("E6E6E6", MUTED)
+    rows = [("control", [(j["ctl"][0], j["ctl"][1], "", cols[k], WHITE) for k, j in
+                         enumerate(J)]),
+            ("read mover", [x for k, j in enumerate(J) for x in
+                            ((j["req"], j["first"], "wait", *gray),
+                             (j["first"], j["full"], f"job {k}", cols[k], WHITE))]),
+            ("compute", [(j["cmp"][0], j["cmp"][1], f"job {k}", cols[k], WHITE)
+                         for k, j in enumerate(J)]),
+            ("store", [x for k, j in enumerate(J) for x in
+                       ((j["st"][0], j["st"][1], f"job {k}", cols[k], WHITE),
+                        (j["st"][1], j["resp"], "", *gray))])]
+    j0, j1 = J
+    ticks = [0, j0["first"], j0["full"], j1["full"], j0["resp"], j1["resp"]]
+    ii = j1["full"] - j0["full"]
+    return [title_ph(ids, "Timing Two Jobs"), pill(ids, "SOLUTION"),
+            *gantt(ids, rows, j1["resp"] + 10, ticks, x=L, y=1.75, w=W, lab_w=1.5,
+                   row_h=0.38, gap=0.1),
+            textbox(ids, L, 3.95, 7.3, 2.3, [
+                part("(a)", f"Request at {j0['req']}; first word at **{j0['first']}**; buffer "
+                            f"full at **{j0['full']}**", 13, spcBef=0),
+                part("(b)", f"Compute [{j0['cmp'][0]}, {j0['cmp'][1]}], store [{j0['st'][0]}, "
+                            f"{j0['st'][1]}], response at **{j0['resp']}**", 13, spcBef=3),
+                part("(c)", f"Requested at **{j1['req']}**, when the mover is free; response at "
+                            f"**{j1['resp']}**", 13, spcBef=3),
+                part("(d)", f"!!{ii}!!: the read mover, 20 cycles of latency plus n words, "
+                            "never overlapped", 13, spcBef=3)]),
+            card(ids, 8.25, 3.95, 4.3, 1.6, [
+                para("**(e) Outstanding requests**", sz=13, color=TEXT, spcAft=3),
+                para(f"Job 1's request goes out at {E[1]['req']}; its first word follows job "
+                     f"0's last, at {E[1]['first']}.  Response at {E[1]['resp']}.  II "
+                     f"!!{E[1]['full'] - E[0]['full']}!!: the latency is hidden, and every "
+                     "stage is now n.  Unit 9's outstanding transactions.", sz=12,
+                     color=TEXT)]),
+            sldnum_ph(ids)]
+
+
+def s_demo_pipe(ids):
+    return kit._demo(ids, "The Demo: Scatter with Memory", "Demos › Scatter",
+                     ["cd demos/scatter",
+                      "python scatter_pipe.py",
+                      "python scatter_pipe.py --through verify_csim"],
+                     ["Seven tasks: control, two movers, load, compute, store, response",
+                      "Every word of memory and every response checked against NumPy",
+                      "The same nine jobs as scatter_seq and scatter_stream",
+                      "results/pipe/: timing tables, compare.png, the ping-pong waveforms"],
+                     ("scatter_pipe: section 2's three tasks with Waveflow's framed movers, the "
+                      "job carried in-band.",
+                      "Build scatter_seq first: compare.png draws the two side by side."))
+
+
+def s_s3_next(ids):
+    return [title_ph(ids, "Where We Are Going"),
+            col(ids, L, W, [
+                "Section 2's three tasks, now with memory behind them",
+                ("-", "Two movers own the ports; the job rides through them; the response says "
+                      "which job is in memory"),
+                "Seven tasks and their FIFOs, all running at once",
+                ("-", "Every task blocks on a read or a write that someone else must satisfy"),
+                "Section 4: **deadlock**",
+                ("-", "A FIFO too shallow for a header, a job that skips a task, a token that "
+                      "never comes")],
+                y=1.75, h=3.6, sz=18, sub=15),
+            band(ids, "With blocking streams, a mistake is a hang, not a wrong answer.", y=5.45,
+                 h=0.6, sz=16),
+            sldnum_ph(ids)]
+
+
 # --------------------------------------------------------------------- plan ---
 PLAN = [
     ("old", 1, None), ("old", 2, s_objectives), ("new", s_outline(0)),
@@ -1578,6 +2104,15 @@ PLAN = [
     ("new", s_needs_job), ("new", s_csim_trap),
     ("new", s_blocks_practice), ("new", s_blocks_solution),
     ("new", s_s2_next),
+    # section 3: memory in the pipeline
+    ("new", s_outline(2)),
+    ("new", s_s3_where), ("new", s_direct), ("new", s_why_movers), ("new", s_general),
+    ("new", s_task_graph_mem), ("new", s_who_knows), ("new", s_desc_path),
+    ("new", s_done_in_memory), ("new", s_control_code), ("new", s_what_changed),
+    ("new", s_s3_measured),
+    ("new", s_hcmd_practice), ("new", s_hcmd_solution),
+    ("new", s_time_practice), ("new", s_time_solution),
+    ("new", s_demo_pipe), ("new", s_s3_next),
 ]
 EXPECTED = {1: "Unit 9", 2: "Learning Objectives"}
 
