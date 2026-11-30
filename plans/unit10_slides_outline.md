@@ -34,8 +34,17 @@ blocks-or-streams practice still raises the read-modify-write).
    (HistCmd -> HistDesc, MemRCmd, MemWCmd; byte addresses -> word offsets) and
    "Timing a job through the movers" (two jobs, 20-cycle read latency: II 120,
    100 with outstanding requests). Homework Q8-Q9.
-4. **Deadlock**: FIFO and header depth, a lost or skipped job token, why a
-   hang is not a wrong answer.
+4. **Deadlock**. Built 2026-11-30: slides 66-78. Concrete first: subtract the
+   mean as split/mean/subtract with a depth-2 bypass (N <= 3 works, N = 512
+   hangs, C sim passes since its streams are unbounded); two fixes (a bypass of
+   depth N, or Q2(b)'s block design, a chain). Then the rule: a circular wait
+   needs a cycle in the undirected multigraph of channels (one channel can't be
+   both empty and full); three shapes (reconvergence, feedback, parallel
+   channels); the scatter's load-compute pair is parallel channels, safe only
+   because a block holds a whole job (x as a FIFO deadlocks unless the job goes
+   first); starvation (token counts, the refused job); a checklist; practice
+   "Finding deadlocks" (chain, diamond, header after data, credits K = 0 / 4),
+   homework Q10; a unit summary slide.
 
 Unit 9 makes promises this deck has to keep:
 - two buffers (slide 20, "Block 2 holds A while it receives B");
