@@ -600,6 +600,245 @@ def draw_compare(seq_rows: list[dict] | None, pipe_rows: list[dict], job_ids: li
     return png
 
 
+# ------------------------------------------------------------ ping-pong waveforms ---
+#: One ping-pong pair as Vitis builds it (`<blk>_RAM_AUTO_1R1W`): the writer task's port and
+#: release strobe, the reader's, and the pair's two flags.  `i_write` / `t_read` are the release
+#: strobes (a push or pop when the flag allows it); `i_full_n` goes low once a block waits for the
+#: reader, `t_empty_n` is high while one does.
+PINGPONG = {
+    "ind": ("scatter_load", "scatter_compute", "load", "compute"),
+    "x":   ("scatter_load", "scatter_compute", "load", "compute"),
+    "y":   ("scatter_compute", "scatter_store", "compute", "store"),
+}
+
+
+def _pp_signals(blk: str) -> dict[str, str]:
+    w, r, _, _ = PINGPONG[blk]
+    return {"w_rel": f"{w}_U0_{blk}_blk_write", "r_rel": f"{r}_U0_{blk}_blk_read",
+            "full_n": f"{blk}_blk_i_full_n", "empty_n": f"{blk}_blk_t_empty_n"}
+
+
+def _task_ports(task: str) -> list[str]:
+    """Every block port a task drives: it is busy on a job while any of them is active.  A
+    task's busy span covers all its blocks, not one: Vitis releases a task's blocks together, at
+    the end of its job, not where each lock goes out of scope (the load releases ind_blk one
+    cycle before x_blk, after filling both)."""
+    out = []
+    for b, (w, r, _, _) in PINGPONG.items():
+        if w == task:
+            out.append(f"{w}_U0_{b}_blk_we0")
+        if r == task:
+            out.append(f"{r}_U0_{b}_blk_ce0")
+    return out
+
+
+def _pp_all_signals() -> list[str]:
+    tasks = {t for w, r, _, _ in PINGPONG.values() for t in (w, r)}
+    return sorted({v for b in PINGPONG for v in _pp_signals(b).values()} |
+                  {p for t in tasks for p in _task_ports(t)})
+
+
+def pingpong_events(trace: dict[str, np.ndarray], blk: str, job_ids: list[int]) -> dict:
+    """Per job: the writer task's and reader task's busy span, and this pair's push and pop
+    cycles.  A push is a release strobe while the flag allows it; every job pushes and pops once,
+    an empty one (n = 0) included, so the k-th push is the k-th job's."""
+    s = _pp_signals(blk)
+    w_task, r_task, _, _ = PINGPONG[blk]
+
+    def busy(task):
+        on = np.zeros_like(trace[s["full_n"]], dtype=bool)
+        for p in _task_ports(task):
+            on |= trace[p] != 0
+        return np.flatnonzero(on) + 1
+
+    push = np.flatnonzero((trace[s["w_rel"]] != 0) & (trace[s["full_n"]] != 0)) + 1
+    pop = np.flatnonzero((trace[s["r_rel"]] != 0) & (trace[s["empty_n"]] != 0)) + 1
+    wb, rb = busy(w_task), busy(r_task)
+    jobs = []
+    for k, jid in enumerate(job_ids[:min(len(push), len(pop))]):
+        lo_w, lo_r = (push[k - 1] if k else 0), (pop[k - 1] if k else 0)
+        w = wb[(wb > lo_w) & (wb <= push[k])]
+        r = rb[(rb > max(lo_r, push[k])) & (rb <= pop[k])]
+        jobs.append({"job_id": jid, "push": int(push[k]), "pop": int(pop[k]),
+                     "w": (int(w[0]), int(w[-1])) if len(w) else None,
+                     "r": (int(r[0]), int(r[-1])) if len(r) else None})
+    return {"jobs": jobs}
+
+
+def _step(ax, y, vals, t0, t1, h=0.55, color=TEXT):
+    """A one-bit waveform on row *y*, between cycles *t0* and *t1*."""
+    v = vals[t0 - 1:t1] != 0
+    x = np.arange(t0, t1 + 1)[: len(v)]
+    ax.step(x - t0, y - h / 2 + h * v, where="post", color=color, linewidth=1.3)
+
+
+def _bus(ax, y, segs, t0, t1, h=0.55, fill="#f4f4f4", fs=9):
+    """A bus row: [(start, end, text)], drawn as labelled boxes."""
+    from matplotlib.patches import Rectangle
+    for a, b, txt in segs:
+        a, b = max(a, t0), min(b, t1)
+        if b <= a:
+            continue
+        ax.add_patch(Rectangle((a - t0, y - h / 2), b - a, h, facecolor=fill,
+                               edgecolor="#9a9a9a", linewidth=0.7))
+        if (b - a) > (t1 - t0) * 0.012:
+            ax.text((a + b) / 2 - t0, y, txt, ha="center", va="center", fontsize=fs, color=TEXT)
+
+
+#: A side that has finished with its block but has not yet released it, for longer than this
+#: many cycles, is drawn as stalled.
+STALL_MIN = 20
+STALL = "#b4530f"
+
+
+def draw_pingpong(trace: dict[str, np.ndarray], panels: list[str], job_ids: list[int],
+                  window: tuple[int, int], png: Path, title: str = "",
+                  detail: bool = True) -> Path:
+    """The handshake of each ping-pong pair in *panels*, measured, over *window* (cycles).  Per
+    pair, top to bottom: the writer's busy span per job, its release strobe, i_full_n, the
+    block each side holds (iptr, tptr: the push and pop counts mod 2), the count of full blocks,
+    t_empty_n, the reader's release strobe and its busy span.  Without *detail*, only the busy
+    spans and the two flags.  A side that is done with its block but cannot release it yet is
+    hatched: the writer waiting on i_full_n, or a reader held up by a later pair."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    t0, t1 = window
+    per = 9 if detail else 4
+    fig, ax = plt.subplots(figsize=(13, 0.42 * per * len(panels) + 1.2))
+    fig.patch.set_facecolor("white")
+    labels, y = [], per * len(panels)
+    for blk in panels:
+        s = _pp_signals(blk)
+        wname, rname, wph, rph = PINGPONG[blk]
+        ev = pingpong_events(trace, blk, job_ids)["jobs"]
+        pushes = [j["push"] for j in ev]
+        pops = [j["pop"] for j in ev]
+
+        def bars(row, key, phase):
+            rel = "push" if key == "w" else "pop"
+            for j in ev:
+                if j[key] is None:
+                    continue
+                a, b = j[key]
+                if b >= t0 and a <= t1:
+                    a2, b2 = max(a, t0), min(b, t1)
+                    ax.barh(row, b2 - a2 + 1, left=a2 - t0, height=0.62,
+                            color=PHASE_COLORS[phase], linewidth=0)
+                    if (b2 - a2) > (t1 - t0) * 0.03:
+                        ax.text((a2 + b2) / 2 - t0, row, f"job {j['job_id']}", ha="center",
+                                va="center", fontsize=9, color="white", fontweight="bold")
+                held = (b + 1, j[rel])
+                if key == "w":
+                    # the writer stalls only while i_full_n holds its release back
+                    low = np.flatnonzero(trace[s["full_n"]][held[0] - 1:held[1] - 1] == 0)
+                    held = (held[0] + int(low[0]), held[1]) if len(low) else (0, 0)
+                if held[1] - held[0] > STALL_MIN and held[1] >= t0 and held[0] <= t1:
+                    a2, b2 = max(held[0], t0), min(held[1], t1)
+                    ax.barh(row, b2 - a2, left=a2 - t0, height=0.62, facecolor="white",
+                            edgecolor=STALL, hatch="////", linewidth=0.8)
+                    if (b2 - a2) > (t1 - t0) * 0.06:
+                        ax.text((a2 + b2) / 2 - t0, row, "stalled", ha="center", va="center",
+                                fontsize=9, color=STALL, fontweight="bold",
+                                bbox=dict(facecolor="white", edgecolor="none", pad=1))
+
+        def pulses(row, cycles, color):
+            for c in cycles:
+                if t0 <= c <= t1:
+                    ax.plot([c - t0, c - t0], [row - 0.3, row + 0.3], color=color, linewidth=1.6)
+                    ax.plot([c - t0], [row + 0.3], marker="v", color=color, markersize=4)
+
+        def ptr_segs(events):
+            edges = [t0] + [e for e in events] + [t1 + 1]
+            return [(edges[k], edges[k + 1], str(k % 2)) for k in range(len(edges) - 1)]
+
+        before_push = sum(1 for p in pushes if p < t0)
+        before_pop = sum(1 for p in pops if p < t0)
+        ip = [(a, b, str((int(t) + before_push) % 2)) for a, b, t in
+              ptr_segs([p for p in pushes if t0 <= p <= t1])]
+        tp = [(a, b, str((int(t) + before_pop) % 2)) for a, b, t in
+              ptr_segs([p for p in pops if t0 <= p <= t1])]
+        # count of full blocks: pushes so far minus pops so far, changing on each event
+        evs = sorted([(p, +1) for p in pushes] + [(p, -1) for p in pops])
+        cnt, cur, segs, last = 0, None, [], t0
+        for c, dlt in evs:
+            if c < t0:
+                cnt += dlt
+                continue
+            if c > t1:
+                break
+            segs.append((last, c, str(cnt)))
+            cnt += dlt
+            last = c
+        segs.append((last, t1 + 1, str(cnt)))
+
+        tag = f"{blk}_blk"
+        rows = [(f"{wph} task", lambda r: bars(r, "w", wph)),
+                (f"{tag} i_write", lambda r: pulses(r, pushes, TEXT)),
+                (f"{tag} i_full_n", lambda r: _step(ax, r, trace[s["full_n"]], t0, t1)),
+                (f"{tag} iptr", lambda r: _bus(ax, r, ip, t0, t1)),
+                (f"{tag} tptr", lambda r: _bus(ax, r, tp, t0, t1)),
+                (f"{tag} count", lambda r: _bus(ax, r, segs, t0, t1, fill="#ffffff")),
+                (f"{tag} t_empty_n", lambda r: _step(ax, r, trace[s["empty_n"]], t0, t1)),
+                (f"{tag} t_read", lambda r: pulses(r, pops, TEXT)),
+                (f"{rph} task", lambda r: bars(r, "r", rph))]
+        if not detail:
+            rows = [rows[0], rows[2], rows[6], rows[8]]
+        if blk != panels[0] and PINGPONG[panels[panels.index(blk) - 1]][1] == wname:
+            rows = rows[1:]         # the writer is the pair above's reader: drawn already
+        for name, fn in rows:
+            y -= 1
+            fn(y)
+            labels.append((y, name, blk))
+    fig.set_size_inches(13, 0.45 * len(labels) + 1.1)
+    ax.set_yticks([p for p, _, _ in labels])
+    ax.set_yticklabels([n for _, n, _ in labels], fontsize=10, color=TEXT)
+    ax.set_ylim(min(p for p, _, _ in labels) - 0.7, max(p for p, _, _ in labels) + 0.7)
+    ax.set_xlim(0, t1 - t0)
+    ax.spines[["top", "right", "left"]].set_visible(False)
+    ax.spines["bottom"].set_color(TEXT_2)
+    ax.tick_params(axis="y", length=0)
+    ax.tick_params(axis="x", colors=TEXT_2)
+    ax.grid(axis="x", color=GRID, linewidth=0.6)
+    ax.set_axisbelow(True)
+    ax.set_xlabel(f"clock cycle (100 MHz), from cycle {t0:,} of the back-to-back run",
+                  fontsize=10, color=TEXT_2)
+    if title:
+        ax.set_title(title, loc="left", fontsize=12, color=TEXT)
+    fig.tight_layout()
+    png.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(png, dpi=200, metadata={"Software": None, "Date": None})
+    plt.close(fig)
+    return png
+
+
+def pingpong_figures(vcd_path: Path, top: str, job_ids: list[int], out_dir: Path) -> dict:
+    """The two ping-pong figures the unit 10 slides show, from the back-to-back run, and the
+    events they are drawn from (pingpong.json):
+
+    pingpong_steady.png   ind_blk over three of the 512-element jobs at the end: the load fills
+                          one block while the compute reads the other
+    pingpong_stall.png    x_blk and y_blk over jobs 2-4: job 2's long store holds the compute's
+                          y release, the compute holds its x block, and the load waits on x's
+                          i_full_n -- a stall travelling backwards through two pairs
+    """
+    trace = load_trace(vcd_path, top, _pp_all_signals())
+    ev = {b: pingpong_events(trace, b, job_ids)["jobs"] for b in PINGPONG}
+    by = {b: {j["job_id"]: j for j in ev[b]} for b in ev}
+    last = job_ids[-3:]
+    ind = by["ind"]
+    steady = (ind[last[0]]["w"][0] - 60, ind[last[-1]]["pop"] + 60)
+    x, yb = by["x"], by["y"]
+    stall = (x[2]["push"] - 120, yb[3]["pop"] + 120)
+    draw_pingpong(trace, ["ind"], job_ids, steady, out_dir / "pingpong_steady.png")
+    draw_pingpong(trace, ["x", "y"], job_ids, stall, out_dir / "pingpong_stall.png",
+                  detail=False)
+    data = {"events": ev, "steady_window": steady, "stall_window": stall}
+    (out_dir / "pingpong.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return data
+
+
 def measure_pipe(vcd_path: Path, top: str, jobs, n_max: int, cmd_words: int, resp_words: int,
                  out_dir: Path, name: str, figure: bool) -> dict:
     """timing_<name>.json and .md into *out_dir*; with *figure*, compare.png too: the steady-state
@@ -627,4 +866,5 @@ def measure_pipe(vcd_path: Path, top: str, jobs, n_max: int, cmd_words: int, res
         # Skip the run's first job: its read waits behind the larger, different jobs ahead of
         # it.  Each job drawn then follows a job of its own size, as in steady state.
         png = draw_compare(seq_rows, rows, ss["jobs"][1:], out_dir / "compare.png", ss)
+        pingpong_figures(vcd_path, top, [r["job_id"] for r in rows], out_dir)
     return {"rows": rows, "steady_state": ss, "table": table, "png": png}

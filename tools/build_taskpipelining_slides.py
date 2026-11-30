@@ -80,6 +80,7 @@ def _load_measurements():
     iso = json.loads((res / "seq" / "timing_isolated.json").read_text(encoding="utf-8"))
     tot = json.loads((res / "seq" / "timing_totals.json").read_text(encoding="utf-8"))
     pipe = json.loads((res / "pipe" / "timing_back_to_back.json").read_text(encoding="utf-8"))
+    pp = json.loads((res / "pipe" / "pingpong.json").read_text(encoding="utf-8"))["events"]
     row = next(r for r in iso["rows"] if r["n"] == 512 and r["status"] == "OK")
     c = row["cmd_last"]
     ev = {k: v - c for k, v in row.items()
@@ -87,7 +88,28 @@ def _load_measurements():
     util = {u["n"]: u for u in iso["utilization"]}
     return {"ev": ev, "util": util, "spans": {u["n"]: u["span"] for u in iso["utilization"]},
             "b2b": tot["back_to_back_total"], "iso_sum": tot["isolated_sum"],
-            "njobs": len(tot["isolated_spans"]), "pipe": pipe["steady_state"]}
+            "njobs": len(tot["isolated_spans"]), "pipe": pipe["steady_state"],
+            "pipe_rows": {r["job_id"]: r for r in pipe["rows"]},
+            "pp": _pingpong_numbers(pp),
+            "bram": {d: json.loads((res / d / "synth.json").read_text(encoding="utf-8"))["bram"]
+                     for d in ("seq", "pipe")}}
+
+
+def _pingpong_numbers(ev):
+    """What the ping-pong slides quote, from the demo's pingpong.json (the back-to-back run)."""
+    by = {b: {j["job_id"]: j for j in ev[b]} for b in ev}
+    ind, x, y = by["ind"], by["x"], by["y"]
+    return {
+        # steady state, job 8 on ind_blk: the load's job, the compute's, and the compute's wait
+        "L": ind[8]["w"][1] - ind[8]["w"][0] + 1,
+        "C": ind[8]["r"][1] - ind[8]["r"][0] + 1,
+        "empty_wait": ind[8]["push"] - ind[7]["pop"],
+        # the stall: job 2's store, the compute holding job 3's blocks, the load holding job 4's
+        "store2": y[2]["r"][1] - y[2]["r"][0] + 1,
+        "comp_held": x[3]["pop"] - x[3]["r"][1] - 1,
+        "load_stall": x[4]["push"] - x[4]["w"][1] - 1,
+        "ind_rel_gap": x[8]["push"] - ind[8]["push"],
+    }
 
 
 M = None          # set in main(): the measurements
@@ -97,7 +119,9 @@ def refresh_figs(figs: Path):
     """The demo's figures, copied in under the names the slides use."""
     figs.mkdir(parents=True, exist_ok=True)
     for src, name in ((DEMO / "results/seq/timeline.png", "scatter_seq_timeline.png"),
-                      (DEMO / "results/pipe/compare.png", "scatter_compare.png")):
+                      (DEMO / "results/pipe/compare.png", "scatter_compare.png"),
+                      (DEMO / "results/pipe/pingpong_steady.png", "pingpong_steady.png"),
+                      (DEMO / "results/pipe/pingpong_stall.png", "pingpong_stall.png")):
         if src.exists():
             shutil.copyfile(src, figs / name)
         elif not (figs / name).exists():
@@ -392,19 +416,23 @@ SEQ_B = """
 ROLE = {**{t: SLATE for t in ("s_cmd", "s_done")},
         **{t: TEAL for t in ("rd_cmd", "rd_data", "wr_cmd", "wr_data", "wr_done")},
         **{t: VIOLET for t in ("ind_buf", "x_buf", "y_buf")}}
-_TOKEN = re.compile(r"\b(" + "|".join(sorted(ROLE, key=len, reverse=True)) + r")\b")
+#: Section 2's: the ping-pong pairs violet, the streams between tasks teal.
+ROLE2 = {**{t: VIOLET for t in ("ind_blk", "x_blk", "y_blk")},
+         **{t: TEAL for t in ("rd_data", "desc_in", "desc_out", "wr_data")}}
 
 
-def colour_code(ids, x, y, w, src, sz=9.0, inset=0.14):
+def colour_code(ids, x, y, w, src, sz=9.0, inset=0.14, role=None):
     """A code box whose role tokens are bold and coloured, as unit 9's."""
+    role = role or ROLE
+    token = re.compile(r"\b(" + "|".join(sorted(role, key=len, reverse=True)) + r")\b")
     lines = src.strip("\n").split("\n")
     paras = []
     for ln in lines:
         runs, pos = [], 0
-        for m in _TOKEN.finditer(ln):
+        for m in token.finditer(ln):
             if m.start() > pos:
                 runs.append(kit.run(ln[pos:m.start()], sz=sz, color=TEXT, font="code"))
-            runs.append(kit.run(m.group(0), sz=sz, color=ROLE[m.group(0)], b=True, font="code"))
+            runs.append(kit.run(m.group(0), sz=sz, color=role[m.group(0)], b=True, font="code"))
             pos = m.end()
         if pos < len(ln):
             runs.append(kit.run(ln[pos:], sz=sz, color=TEXT, font="code"))
@@ -553,79 +581,122 @@ def s_why_not_faster(ids):
             sldnum_ph(ids)]
 
 
-# A practice pair on round numbers stated in the problem: the sequential kernel's job.
-PR = dict(L=20, B=30, rsp=10, n=512, jobs=10)
+# Two practice pairs, from the unit's homework (hwdesign-soln units/unit10_taskpipelining/prob/
+# taskpipelining.xml): "Overlapping load, compute and store" in full, and "Which phases can
+# overlap" with part (a) solved here and the rest left to the homework.
+
+AVG_SRC = """
+void avg2(hls::stream<data_t>& in_stream,
+          hls::stream<data_t>& out_stream, int n) {
+    data_t x[N_MAX], y[N_MAX];
+    for (int i = 0; i < n; i++)          // load
+        x[i] = in_stream.read();
+    for (int i = 0; i < n - 1; i++)      // compute
+        y[i] = (x[i] + x[i+1]) >> 1;
+    for (int i = 0; i < n - 1; i++)      // store
+        out_stream.write(y[i]);
+}"""
+
+AVG_SOLN = """
+void avg2(hls::stream<data_t>& in_stream,
+          hls::stream<data_t>& out_stream, int n) {
+    data_t prev = in_stream.read();       // x[0]
+    for (int i = 1; i < n; i++) {
+#pragma HLS PIPELINE II=1
+        data_t cur = in_stream.read();    // x[i]
+        out_stream.write((prev + cur) >> 1);
+        prev = cur;
+    }
+}"""
 
 
-def _pr():
-    n, Lr = PR["n"], PR["L"]
-    read = 2 * (Lr + n)
-    write = n + PR["B"]
-    job = read + n + write + PR["rsp"]
-    period = max(read, n, write)
-    return dict(read=read, comp=n, write=write, job=job, period=period,
-                serial=PR["jobs"] * job, piped=job + (PR["jobs"] - 1) * period,
-                job0=job - n, piped0=(job - n) + (PR["jobs"] - 1) * period)
+def homework(ids, names, y=6.2):
+    return label(ids, L, y, W, 0.32, f"Homework in the LLM grader: {UNIT} › {names}", sz=12)
 
 
-def s_pr_practice(ids):
-    return [title_ph(ids, "Where the Time Goes"), pill(ids, "PRACTICE"),
-            textbox(ids, L, 1.75, W, 4.5, [
-                para(f"A scatter kernel like scatter_seq, with n = {PR['n']}.  Each read's first "
-                     f"word comes L = {PR['L']} cycles after its command, then one a cycle; the "
-                     "two reads (ind, then x) take turns on the one read port.  The scatter "
-                     f"takes n cycles.  The store sends n words, the last B comes {PR['B']} "
-                     f"cycles after the last word, and the response {PR['rsp']} after that.  "
-                     "Ignore everything else.", sz=16, color=TEXT, spcAft=8),
-                part("(a)", f"How long is one job?  And {PR['jobs']} jobs back to back?", 16),
-                part("(b)", "What share of a job is each resource busy: the read port, the "
-                            "compute, the write port (first word to last B)?", 16),
-                part("(c)", "Load, compute and store become tasks, and the jobs overlap.  What is "
-                            f"the period, and what sets it?  How long do {PR['jobs']} jobs "
-                            "take now?", 16),
-                part("(d)", "Instead, the scatter is made to take no time at all.  Redo (a).  "
-                            "Does it change (c)?", 16)]),
+def s_avg_practice(ids):
+    return [title_ph(ids, "Overlapping the Three Phases"), pill(ids, "PRACTICE"),
+            label(ids, L, 1.65, W, 0.6,
+                  "A kernel averages neighbouring samples in three loops.  Every loop runs at "
+                  "II = 1, each stream moves one sample a cycle, and n is large.",
+                  sz=15, color=TEXT),
+            lo.code(ids, L, 2.35, 6.3, AVG_SRC, sz=11),
+            textbox(ids, 7.3, 2.35, 5.25, 3.7, [
+                part("(a)", "About how many cycles does each loop take, and the kernel in all, "
+                            "in terms of n?", 15, spcBef=0),
+                part("(b)", "Rewrite the kernel so load, compute and store overlap, with as "
+                            "little storage as you can", 15),
+                part("(c)", "About how many cycles, in terms of n, and how much storage, now?",
+                     15)]),
+            homework(ids, "Overlapping load, compute and store"),
             sldnum_ph(ids)]
 
 
-def s_pr_solution(ids):
-    p = _pr()
-    n, Lr, j = PR["n"], PR["L"], PR["jobs"]
-    rd, cp, wr = (PH_LOAD, WHITE), (PH_COMP, WHITE), (PH_STORE, WHITE)
-    jobs = 3
-    ser, ovl_r, ovl_c, ovl_w = [], [], [], []
-    for k in range(jobs):
-        t = k * p["job"]
-        ser += [(t, t + p["read"], "load", *rd),
-                (t + p["read"], t + p["read"] + n, "scatter", *cp),
-                (t + p["read"] + n, t + p["job"], "store", *wr)]
-        u = k * p["period"]
-        ovl_r.append((u, u + p["read"], f"job {k + 1}", *rd))
-        ovl_c.append((u + p["read"], u + p["read"] + n, "", *cp))
-        ovl_w.append((u + p["read"] + n, u + p["job"], "", *wr))
-    tmax = jobs * p["job"]
-    return [title_ph(ids, "Where the Time Goes"), pill(ids, "SOLUTION"),
-            textbox(ids, L, 1.7, W, 2.4, [
-                part("(a)", f"Two reads 2 × ({Lr} + {n}) = {p['read']}, scatter {n}, store "
-                            f"{n} + {PR['B']}, respond {PR['rsp']}: !!{p['job']:,}!!.  {j} jobs: "
-                            f"!!{p['serial']:,}!!", 15, spcBef=0),
-                part("(b)", f"Read port **{p['read'] / p['job']:.0%}**, compute "
-                            f"**{p['comp'] / p['job']:.0%}**, write port "
-                            f"**{p['write'] / p['job']:.0%}**", 15),
-                part("(c)", f"The largest: max({p['read']}, {n}, {p['write']}) = "
-                            f"!!{p['period']:,}!!, the read port.  {j} jobs: the first job plus "
-                            f"{j - 1} periods = !!{p['piped']:,}!!, "
-                            f"{p['serial'] / p['piped']:.2f}×", 15),
-                part("(d)", f"!!{p['job0']:,}!!, only {p['job'] / p['job0']:.2f}×.  (c)'s "
-                            "period is unchanged: the read port still carries both reads", 15)]),
-            *gantt(ids, [("serial", ser), ("read", ovl_r), ("compute", ovl_c),
-                         ("write", ovl_w)], tmax + 4,
-                   [0, p["period"], p["job"], tmax], x=L, y=3.75, w=W, lab_w=1.1,
-                   row_h=0.28, gap=0.05),
-            errcard(ids, L, 5.45, W, 0.75, "Common error", [
-                "Adding the overlapped phases' times.  Overlap gives the **largest**, not the "
-                "sum, and the two reads still share one port."], sz=13),
+def s_avg_solution(ids):
+    return [title_ph(ids, "Overlapping the Three Phases"), pill(ids, "SOLUTION"),
+            textbox(ids, L, 1.65, 6.0, 4.4, [
+                part("(a)", "n + (n−1) + (n−1): about !!3n!! cycles, the loops one after "
+                            "another", 15, spcBef=0),
+                part("(b)", "y[i] needs only x[i] and x[i+1], and y leaves in the order it is "
+                            "made, so **no phase waits for a whole array**.  One loop, keeping "
+                            "only the previous sample (right)", 15),
+                part("(c)", "About !!n!! cycles, 3× faster, and **no arrays**: one register "
+                            "for prev", 15)]),
+            lo.code(ids, 7.0, 1.75, 5.55, AVG_SOLN, sz=10.5),
+            card(ids, 7.0, 4.05, 5.55, 0.85, [
+                para("Each iteration loads one sample, computes one average and stores it: "
+                     "the three phases run **together**, one sample apart.", sz=13, color=TEXT)]),
             sldnum_ph(ids)]
+
+
+def s_phases_practice(ids):
+    return [title_ph(ids, "Which Phases Can Overlap?"), pill(ids, "PRACTICE"),
+            textbox(ids, L, 1.65, W, 1.0, [
+                para("Each kernel reads one input stream and writes its n outputs, in order, to "
+                     "one output stream, one word a cycle each.  Restructure the loops as you "
+                     "like.  For each: **what must be buffered**, and how many words?  **Which "
+                     "phases overlap?**  About **how many cycles**?", sz=15, color=TEXT)]),
+            textbox(ids, L, 2.55, W, 3.2, [
+                part("(a)", "**Reverse**: input x[0], …, x[n−1]; output y[i] = x[n−1−i]", 15,
+                     spcBef=0),
+                part("(b)", "**Subtract the mean**: input x[0], …, x[n−1]; output y[i] = x[i] − m, "
+                            "with m the mean of all n samples", 15),
+                part("(c)", "**Two inputs on one stream**: all of a[0..n−1], then all of "
+                            "b[0..n−1]; output y[i] = a[i] · b[i]", 15),
+                part("(d)", "**The same, interleaved**: a[0], b[0], a[1], b[1], …  What did the "
+                            "order of the inputs in (c) cost?", 15)]),
+            homework(ids, "Which phases can overlap: parts (b)–(d)"),
+            sldnum_ph(ids)]
+
+
+def s_phases_solution(ids):
+    """Part (a) only: the others are the homework."""
+    T = 2.0                                     # the axis, in units of n
+    rows = [("load x", [(0, 1, "n samples into a buffer", PH_LOAD, WHITE)]),
+            ("compute", [(1, 2, "read the buffer backwards", PH_COMP, WHITE)]),
+            ("store", [(1, 2, "write y[0], y[1], …", PH_STORE, WHITE)])]
+    x0, w, lab_w = L, 7.0, 1.3
+    out = [title_ph(ids, "Which Phases Can Overlap?"), pill(ids, "SOLUTION"),
+           label(ids, L, 1.65, W, 0.35, "Part (a), Reverse.  Parts (b)–(d) are the homework.",
+                 sz=14, color=MUTED),
+           textbox(ids, L, 2.1, W, 1.6, [
+               part("Buffer", "**All of x, n words.**  The first output, y[0] = x[n−1], needs "
+                              "the **last** input", 15, spcBef=0),
+               part("Overlap", "Compute and store overlap: read the buffer backwards, writing "
+                               "each word as it is read.  The load overlaps nothing", 15),
+               part("Cycles", "n to load, then n to read back and write: about !!2n!!, against "
+                              "3n as three loops", 15)]),
+           *gantt(ids, rows, T, [], x=x0, y=3.95, w=w, lab_w=lab_w, row_h=0.36, gap=0.08)]
+    scale = (w - lab_w) / T
+    for t, txt in ((0, "0"), (1, "n"), (2, "2n")):
+        out.append(label(ids, x0 + lab_w + t * scale - 0.3, 5.3, 0.6, 0.25, txt, sz=11,
+                         align="ctr"))
+    out += [errcard(ids, 8.1, 3.95, 4.45, 1.55, "Common error", [
+                "Starting the compute as the data arrives.  Each output needs a **different** "
+                "input than the one just read: the order, not the arithmetic, forces the "
+                "buffer."], sz=13),
+            sldnum_ph(ids)]
+    return out
 
 
 def s_demo(ids):
@@ -656,6 +727,790 @@ def s_where_going(ids):
             sldnum_ph(ids)]
 
 
+# ============================================================ section 2 ======
+PH_TINT = {PH_LOAD: "DCEBFB", PH_COMP: "FDE6D8", PH_STORE: "D6F3EC"}
+PIPE_MEASURED = ("Measured: demos/scatter, scatter_pipe under XSI, the nine jobs back to back, "
+                 "100 MHz.")
+
+
+def _task(ids, x, y, w, h, name, fill, sz=14, sub=None):
+    paras = [para(name, sz=sz, color=WHITE, b=True, align="ctr")]
+    if sub:
+        paras.append(para(sub, sz=11, color=WHITE, align="ctr"))
+    return shape(ids, x, y, w, h, fill=fill, line=None, prst="roundRect", adj=12000,
+                 paras=paras)
+
+
+def _pair(ids, x, y, w, name, color, h=0.32):
+    """A ping-pong pair drawn as two stacked blocks, its name above."""
+    return [label(ids, x - 0.3, y - 0.34, w + 0.6, 0.3, name, sz=11, color=VIOLET, b=True,
+                  align="ctr"),
+            shape(ids, x, y, w, h, fill=TINT, line=VIOLET, lw=1.0),
+            shape(ids, x, y + h, w, h, fill=TINT, line=VIOLET, lw=1.0)]
+
+
+def s_three_tasks(ids):
+    xs, w, y1, y2, h = 1.0, 5.4, 2.05, 4.0, 0.75
+    seg = w / 3
+    out = [title_ph(ids, "One Task per Phase"),
+           label(ids, xs, y1 - 0.4, w, 0.3, "Section 1: one task, one job at a time", sz=12,
+                 color=MUTED)]
+    for k, (name, fill) in enumerate((("load", PH_LOAD), ("compute", PH_COMP),
+                                      ("store", PH_STORE))):
+        out.append(shape(ids, xs + k * seg, y1, seg, h, fill=fill, line=WHITE, lw=1.5,
+                         paras=[para(name, sz=14, color=WHITE, b=True, align="ctr")]))
+    out += [shape(ids, xs - 0.08, y1 - 0.08, w + 0.16, h + 0.16, fill=None, line=VIOLET, lw=1.5,
+                  prst="roundRect", adj=8000),
+            label(ids, xs, y2 - 0.4, w, 0.3, "Now: three tasks, each on its own job", sz=12,
+                  color=MUTED)]
+    bw, gap = 1.3, (w - 3 * 1.3) / 2
+    for k, (name, fill, job) in enumerate((("load", PH_LOAD, "job k+1"),
+                                           ("compute", PH_COMP, "job k"),
+                                           ("store", PH_STORE, "job k−1"))):
+        bx = xs + k * (bw + gap)
+        out.append(_task(ids, bx, y2, bw, h, name, fill, sub=job))
+        if k < 2:
+            out.append(arrow(ids, bx + bw, y2 + h / 2, bx + bw + gap, y2 + h / 2, VIOLET,
+                             lw=2.0))
+    out += [col(ids, 7.15, 5.4, [
+                "In section 1 the phases took turns, inside one task",
+                ("-", "Each resource idle most of the job"),
+                "Give each phase **its own task**: separate hardware, running at the same time",
+                ("-", "While the compute works on job k, the load fetches job k+1 and the store "
+                      "writes job k−1"),
+                "The question for this section: **what passes between them?**"],
+                y=1.75, h=3.7, sz=16, sub=14),
+            band(ids, "To overlap jobs, the phases must be separate hardware that runs at once.",
+                 y=5.45, h=0.6, sz=16),
+            sldnum_ph(ids)]
+    return out
+
+
+def s_stream_or_block(ids):
+    rows = [["Data", "Written", "Read", "So"],
+            ["x", "in order, after all of ind", "in order", "a FIFO would do: **practice**"],
+            ["ind", "in order, **before any x**", "in order, with x[i]", "!!block!!: hold it until x arrives"],
+            ["y", "y[ind[i]]: **any order**", "in order", "!!block!!: any y[j] may come last"]]
+    return [title_ph(ids, "Stream or Block?"),
+            col(ids, L, W, [
+                "Section 1's local arrays ind_buf, x_buf, y_buf become **channels** between "
+                "tasks",
+                ("-", "A **stream** (FIFO): words in order, a few words deep, no addresses"),
+                ("-", "A **block**: a whole array in BRAM, read and written at any address")],
+                y=1.7, h=1.5, sz=16, sub=14),
+            table(ids, L, 3.15, [1.2, 3.3, 2.6, 4.7], rows, rowh=0.46, sz=14),
+            band(ids, "A block when the reader's order differs from the writer's: homework Q2(c) "
+                      "is ind.", y=5.45, h=0.6, sz=16),
+            sldnum_ph(ids)]
+
+
+def _pp_snapshot(ids, x, y, phase, fill_a, read_b):
+    """Writer, two buffers, reader: the writer fills one, the reader empties the other."""
+    bw, bh = 1.25, 0.42
+    xa, xr = x + 1.95, x + 4.1
+    a_fill, b_fill = (PH_TINT[PH_LOAD], PH_TINT[PH_COMP]) if fill_a else \
+                     (PH_TINT[PH_COMP], PH_TINT[PH_LOAD])
+    out = [label(ids, x, y - 0.38, 5.4, 0.3, phase, sz=12, color=MUTED, b=True),
+           _task(ids, x, y + 0.1, 1.35, 0.75, "writer", PH_LOAD, sz=13),
+           _task(ids, xr, y + 0.1, 1.35, 0.75, "reader", PH_COMP, sz=13),
+           shape(ids, xa, y, bw, bh, fill=a_fill, line=VIOLET, lw=1.0,
+                 paras=[para("buffer A", sz=12, color=TEXT, b=True, align="ctr")]),
+           shape(ids, xa, y + bh + 0.1, bw, bh, fill=b_fill, line=VIOLET, lw=1.0,
+                 paras=[para("buffer B", sz=12, color=TEXT, b=True, align="ctr")])]
+    ya, yb = y + bh / 2, y + bh * 1.5 + 0.1
+    yw, yr = (ya, yb) if fill_a else (yb, ya)
+    out += [arrow(ids, x + 1.35, yw, xa, yw, PH_LOAD, lw=2.0),
+            arrow(ids, xa + bw, yr, xr, yr, PH_COMP, lw=2.0)]
+    return out
+
+
+def s_pingpong(ids):
+    out = [title_ph(ids, "The Ping-Pong Buffer"),
+           col(ids, L, 5.9, [
+               "**Two buffers**: the writer fills one while the reader empties the other",
+               ("-", "When both are done, they **swap**"),
+               "Used everywhere data arrives in blocks",
+               ("-", "Displays: front and back frame buffers"),
+               ("-", "DMA and audio: fill one half while the other is processed"),
+               ("-", "GPUs: load the next tile while computing on this one"),
+               "Not a Vitis idea: Vitis calls it a PIPO, or a stream of blocks"],
+               y=1.75, h=3.6, sz=16, sub=14)]
+    out += _pp_snapshot(ids, 7.1, 2.1, "Job k:  writer fills A, reader empties B", True, True)
+    out += _pp_snapshot(ids, 7.1, 3.75, "Job k+1:  swapped", False, False)
+    out += [band(ids, "With one buffer, writer and reader take turns: section 1's kernel.  With "
+                      "two, they overlap.", y=5.45, h=0.6, sz=15),
+            sldnum_ph(ids)]
+    return out
+
+
+LOCK_SRC = """
+{   hls::write_lock<block_t> b(ind_blk);    // acquire an empty block
+    for (int i = 0; i < n; i++)
+        b[i] = ...;                         // fill it
+}                                           // release: now full"""
+
+
+def s_ownership(ids):
+    rows = [["", "Acquire", "Use", "Release"],
+            ["Writer", "an **empty** block; wait if there is none", "fill it", "as **full**"],
+            ["Reader", "a **full** block; wait if there is none", "read it", "as **empty**"]]
+    return [title_ph(ids, "Ownership: Acquire and Release"),
+            label(ids, L, 1.7, W, 0.4, "Each block belongs to **one side at a time**.  The "
+                  "protocol, in any language:", sz=16, color=TEXT),
+            table(ids, L, 2.25, [1.4, 4.6, 1.6, 2.2], rows, rowh=0.5, sz=14),
+            label(ids, L, 3.95, 6.6, 0.3, "In Vitis the acquire and release are a lock's scope:",
+                  sz=13, color=MUTED),
+            colour_code(ids, L, 4.3, 6.6, LOCK_SRC, sz=10.5, role=ROLE2),
+            card(ids, 7.7, 3.95, 4.85, 1.1, [
+                para("**No word is ever shared.**", sz=14, color=TEXT, spcAft=3),
+                para("The writer and reader never touch the same block, so there is nothing to "
+                     "lock word by word, and nothing to arbitrate.", sz=13, color=TEXT)]),
+            label(ids, L, 5.65, W, 0.3, "hls::read_lock<block_t> is the reader's side, the same "
+                  "way.", sz=12),
+            sldnum_ph(ids)]
+
+
+def s_pp_hardware(ids):
+    ytop, ybot = 1.95, 4.75
+    wx, ww, mx, mw, rx = L, 1.75, 4.65, 4.0, 10.8
+    bh = 0.95
+    out = [title_ph(ids, "In Hardware: One Two-Port BRAM"),
+           _task(ids, wx, ytop, ww, ybot - ytop, "writer", PH_LOAD, sub="load task"),
+           _task(ids, rx, ytop, ww, ybot - ytop, "reader", PH_COMP, sub="compute task"),
+           shape(ids, mx, ytop, mw, bh, fill=PH_TINT[PH_LOAD], line=VIOLET, lw=1.25,
+                 paras=[para("block 0: N words", sz=13, color=TEXT, b=True, align="ctr"),
+                        para("the writer's now (iptr = 0)", sz=11, color=MUTED, align="ctr")]),
+           shape(ids, mx, ytop + bh, mw, bh, fill=PH_TINT[PH_COMP], line=VIOLET, lw=1.25,
+                 paras=[para("block 1: N words", sz=13, color=TEXT, b=True, align="ctr"),
+                        para("the reader's now (tptr = 1)", sz=11, color=MUTED, align="ctr")]),
+           label(ids, mx, ytop - 0.33, mw, 0.3, "one BRAM, 2N words", sz=11, color=MUTED,
+                 align="ctr"),
+           shape(ids, mx, 4.1, mw, 0.65, fill=SLATETINT, line=SLATE, lw=1.0, prst="roundRect",
+                 adj=15000, paras=[para("control:  `iptr`   `tptr`   `count`", sz=13,
+                                        color=TEXT, align="ctr")])]
+    ya, yb = ytop + bh / 2, ytop + 1.5 * bh
+    out += [arrow(ids, wx + ww, ya, mx, ya, PH_LOAD, lw=2.0),
+            label(ids, wx + ww, ya - 0.36, mx - wx - ww, 0.3, "port A: {iptr, i}", sz=11,
+                  color=TEXT, align="ctr"),
+            arrow(ids, mx + mw, yb, rx, yb, PH_COMP, lw=2.0),
+            label(ids, mx + mw, yb - 0.36, rx - mx - mw, 0.3, "port B: {tptr, j}", sz=11,
+                  color=TEXT, align="ctr")]
+    for (x1, x2, yy, txt) in ((wx + ww, mx, 4.25, "i_write →"), (mx, wx + ww, 4.6, "← i_full_n"),
+                              (rx, mx + mw, 4.25, "← t_read"), (mx + mw, rx, 4.6, "t_empty_n →")):
+        out.append(arrow(ids, x1, yy, x2, yy, SLATE, lw=1.25))
+        lx = min(x1, x2)
+        out.append(label(ids, lx, yy - 0.27, abs(x2 - x1), 0.25, txt, sz=10, color=SLATE,
+                         align="ctr"))
+    out += [textbox(ids, L, 4.95, W, 1.2, [
+                kit.bullet("**Acquire** is waiting on a flag.  **Release** is one strobe: it moves "
+                           "that side's pointer and the count of full blocks", sz=14, spcBef=0),
+                kit.bullet("A swap moves a pointer, a single address bit: **nothing is copied**",
+                           sz=14),
+                kit.bullet("i_full_n drops as soon as **one** block waits: a release then would "
+                           "leave the writer no block to move on to", sz=14)]),
+            label(ids, L, 6.15, W, 0.3, "From the RTL Vitis generated for ind_blk "
+                  "(scatter_pipe_ind_blk_RAM_AUTO_1R1W.v).  It puts the block bit at the "
+                  "bottom of the address, {i_address0, iptr}: either end works.", sz=11),
+            sldnum_ph(ids)]
+    return out
+
+
+def s_pp_signals(ids):
+    p = M["pp"]
+    return [title_ph(ids, "The Signals, Measured"),
+            lo.pic(ids, "pingpong_steady", L, 1.72, W, 3.6),
+            band(ids, f"The load fills one block (**{p['L']:,}** a job) while the compute reads "
+                      f"the other (**{p['C']}**), then waits **{p['empty_wait']}** on "
+                      "t_empty_n: the load sets the pace.", y=5.45, h=0.6, sz=14),
+            label(ids, L, 6.15, W, 0.3, PIPE_MEASURED + "  ind_blk, jobs 7–9.", sz=11),
+            sldnum_ph(ids)]
+
+
+def s_pp_stall(ids):
+    p = M["pp"]
+    return [title_ph(ids, "A Stall Travels Backwards"),
+            lo.pic(ids, "pingpong_stall", L, 1.72, W, 3.65),
+            band(ids, f"Job 2's store takes **{p['store2']:,}** cycles.  The compute cannot release "
+                      f"y, so it holds x too (**{p['comp_held']}**), and the load cannot release "
+                      f"x (**{p['load_stall']}**).", y=5.45, h=0.62, sz=14),
+            label(ids, L, 6.15, W, 0.3, PIPE_MEASURED + "  Jobs 2–4; hatched: done with its "
+                  "blocks, waiting to release them.", sz=11),
+            sldnum_ph(ids)]
+
+
+def s_ppt_practice(ids):
+    return [title_ph(ids, "Ping-Pong Timing"), pill(ids, "PRACTICE"),
+            label(ids, L, 1.7, W, 0.7, "A writer fills a block in L cycles; a reader uses it in "
+                  "C cycles.  Many jobs, back to back.  Ignore the cycle or two each handshake "
+                  "takes.", sz=15, color=TEXT),
+            textbox(ids, L, 2.5, W, 3.5, [
+                part("(a)", "With **one** block, how many cycles per job?", 15, spcBef=0),
+                part("(b)", "With **two**, L = 1100 and C = 500 (about the scatter's): cycles "
+                            "per job?  Which side waits, and on which signal?", 15),
+                part("(c)", "With two, L = 400 and C = 600: the same questions.  How long does "
+                            "the writer wait each job?", 15),
+                part("(d)", "With two, C = 400 and L **alternating** 200, 600, 200, 600, …  "
+                            "The average L is 400.  Do two blocks reach a job every 400 "
+                            "cycles?", 15)]),
+            homework(ids, "Ping-pong timing"),
+            sldnum_ph(ids)]
+
+
+def s_ppt_solution(ids):
+    return [title_ph(ids, "Ping-Pong Timing"), pill(ids, "SOLUTION"),
+            textbox(ids, L, 1.7, 7.0, 4.4, [
+                part("(a)", "L + C: the writer waits for the reader to finish before filling "
+                            "again.  1,600 for (b)'s numbers", 15, spcBef=0),
+                part("(b)", "!!1,100!!, max(L, C).  The **reader** waits, on t_empty_n, 600 a "
+                            "job", 15),
+                part("(c)", "!!600!!.  The **writer** waits, on i_full_n: its block is full "
+                            "but cannot be released, 200 a job", 15),
+                part("(d)", "No: !!500!! a job.  A short fill cannot get ahead by more than one "
+                            "block, so the 200-cycle jobs do not bank time for the 600s", 15)]),
+            errcard(ids, 8.1, 1.75, 4.45, 1.3, "Common error", [
+                "Expecting two blocks to run at the **faster** side's rate.  The period is the "
+                "**slower** side's: max(L, C)."], sz=13),
+            card(ids, 8.1, 3.25, 4.45, 0.85, [
+                para("**(d) is what more blocks fix.**", sz=14, color=TEXT, spcAft=3),
+                para("Next: the ring buffer.", sz=13, color=TEXT)]),
+            label(ids, L, 6.15, W, 0.3, "Times from a model of the generated control: a push "
+                  "needs count < K − 1, and each side starts when it holds a block.", sz=11),
+            sldnum_ph(ids)]
+
+
+RING_SRC = """
+hls::stream_of_blocks<block_t>    ind_blk;    // K = 2
+hls::stream_of_blocks<block_t, 3> ind_blk3;   // K = 3"""
+
+
+def s_ring(ids):
+    k, bw, x0, y0 = 4, 0.95, 7.45, 2.2
+    out = [title_ph(ids, "The Ring Buffer: K Blocks"),
+           col(ids, L, 6.2, [
+               "**K blocks** in a ring: two pointers and a count, mod K",
+               ("-", "Ping-pong is K = 2.  A FIFO is the same ring with **one-word** blocks"),
+               "The RTL on slide 26 **is** a ring: iptr and tptr wrap at a BufferCount "
+               "parameter, which is 2",
+               "More blocks **absorb variation**; they do not raise the average rate",
+               ("-", "The period is still the slower side's"),
+               ("-", "Cost: K·N words of BRAM, and up to K jobs in flight")],
+               y=1.75, h=3.6, sz=16, sub=14)]
+    for i in range(k):
+        fill = PH_TINT[PH_LOAD] if i == 1 else (PH_TINT[PH_COMP] if i == 3 else TINT)
+        out.append(shape(ids, x0 + i * bw, y0, bw, 0.55, fill=fill, line=VIOLET, lw=1.0,
+                         paras=[para(f"block {i}", sz=11, color=TEXT, align="ctr")]))
+    out += [label(ids, x0 + 1 * bw - 0.1, y0 - 0.35, bw + 0.2, 0.3, "iptr", sz=11, color=PH_LOAD,
+                  b=True, align="ctr"),
+            label(ids, x0 + 3 * bw - 0.1, y0 - 0.35, bw + 0.2, 0.3, "tptr", sz=11, color=PH_COMP,
+                  b=True, align="ctr"),
+            arrow(ids, x0 + k * bw, y0 + 0.75, x0, y0 + 0.75, MUTED, lw=1.0, dash=True),
+            label(ids, x0, y0 + 0.8, k * bw, 0.3, "wraps", sz=10, align="ctr"),
+            table(ids, 7.3, 3.4, [2.1, 1.5, 1.6], lo.ctr([
+                ["Practice (d)", "Blocks", "Per job"],
+                ["L 200/600, C 400", "1", "800"], ["", "2", "500"],
+                ["", "3", "!!400!!"]]), rowh=0.4, sz=13),
+            colour_code(ids, L, 5.15, 6.2, RING_SRC, sz=10.5, role=ROLE2),
+            sldnum_ph(ids)]
+    return out
+
+
+SOB_SRC = """
+typedef word_t block_t[N_MAX];             // one block: N_MAX words
+hls_thread_local hls::stream_of_blocks<block_t> ind_blk, x_blk, y_blk;
+
+hls_thread_local hls::task t_load(scatter_load, rd_data, desc_lc,
+                                  ind_blk, x_blk);
+hls_thread_local hls::task t_comp(scatter_compute, desc_lc, desc_cs,
+                                  ind_blk, x_blk, y_blk);
+hls_thread_local hls::task t_store(scatter_store, desc_cs, y_blk, wr_data);"""
+
+
+def s_sob(ids):
+    p = M["pp"]
+    return [title_ph(ids, "hls::stream_of_blocks"),
+            colour_code(ids, L, 1.75, 7.4, SOB_SRC, sz=10, role=ROLE2),
+            card(ids, L, 4.1, 7.4, 0.85, [
+                para("**The price: a second block per pair.**", sz=14, color=TEXT, spcAft=3),
+                para(f"Synthesis: {M['bram']['pipe']} BRAMs, against {M['bram']['seq']} for "
+                     "section 1's three buffers.", sz=13, color=TEXT)]),
+            textbox(ids, 8.45, 1.75, 4.1, 4.3, [
+                kit.bullet("Slides 24–26 in Vitis: a pair is declared like a stream, and passed "
+                           "to a task like one", sz=14, spcBef=0),
+                kit.bullet("Three pairs: **ind** and **x** from load to compute, **y** from "
+                           "compute to store", sz=14),
+                kit.bullet("A task takes a block with write_lock or read_lock, and indexes it "
+                           "like an array", sz=14),
+                kit.bullet("Measured: the load releases ind_blk **one cycle** before x_blk, "
+                           "after filling both.  A task's blocks are released together, when "
+                           "its job ends", sz=14)]),
+            label(ids, L, 6.15, W, 0.3, "demos/scatter/pipe/scatter_pipe.cpp, the top: the three "
+                  "phase tasks.  The full graph, seven tasks, is next.", sz=11),
+            sldnum_ph(ids)]
+
+
+def s_task_graph(ids):
+    y, h, bw, gap = 2.85, 0.95, 1.38, 0.33
+    names = [("control", SLATE, "builds the job"), ("read\nmover", "7F8FA6", None),
+             ("load", PH_LOAD, None), ("compute", PH_COMP, None), ("store", PH_STORE, None),
+             ("write\nmover", "7F8FA6", None), ("response", SLATE, "answers")]
+    out = [title_ph(ids, "The Task Graph")]
+    xs = [L + k * (bw + gap) for k in range(len(names))]
+    for x, (name, fill, sub) in zip(xs, names):
+        lines = name.split("\n")
+        paras = [para(t, sz=13, color=WHITE, b=True, align="ctr") for t in lines]
+        if sub:
+            paras.append(para(sub, sz=10, color=WHITE, align="ctr"))
+        out.append(shape(ids, x, y, bw, h, fill=fill, line=None, prst="roundRect", adj=12000,
+                         paras=paras))
+    for k in range(len(names) - 1):
+        x1, x2 = xs[k] + bw, xs[k + 1]
+        if k in (2, 3):         # the ping-pong pairs
+            out += _pair(ids, x1 + 0.03, y - 0.75, gap - 0.06, "ind, x" if k == 2 else "y",
+                         VIOLET, h=0.22)
+            out.append(arrow(ids, x1, y + h / 2, x2, y + h / 2, VIOLET, lw=2.0))
+        else:
+            out.append(arrow(ids, x1, y + h / 2, x2, y + h / 2, TEAL, lw=1.75))
+    out += [arrow(ids, L - 0.45, y + h / 2, xs[0], y + h / 2, SLATE, lw=1.75),
+            label(ids, L - 0.62, y + h / 2 - 0.32, 0.7, 0.3, "s_cmd", sz=10, color=SLATE),
+            shape(ids, xs[1], y + h + 0.55, xs[5] + bw - xs[1], 0.42, fill=TEALTINT, line=TEAL,
+                  lw=1.0, prst="roundRect", adj=20000,
+                  paras=[para("memory: m_rd (ind, x), m_wr (y)", sz=12, color=TEXT,
+                              align="ctr")]),
+            arrow(ids, xs[1] + bw / 2, y + h + 0.55, xs[1] + bw / 2, y + h, TEAL, lw=1.5),
+            arrow(ids, xs[5] + bw / 2, y + h, xs[5] + bw / 2, y + h + 0.55, TEAL, lw=1.5),
+            textbox(ids, L, 4.85, W, 1.3, [
+                kit.bullet("**Load, compute, store**: the three phases, joined by ping-pong "
+                           "pairs (violet)", sz=14, spcBef=0),
+                kit.bullet("**Control** turns a command into read commands; **response** turns "
+                           "the end of the write into the ScatterResp", sz=14),
+                kit.bullet("The **movers** are Waveflow's framed reader and writer: section 4",
+                           sz=14)]),
+            label(ids, L, 6.15, W, 0.3, "demos/scatter/pipe/: one header per task; teal "
+                  "arrows are FIFOs.", sz=11),
+            sldnum_ph(ids)]
+    return out
+
+
+LOAD_SRC = """
+static void scatter_load(hls::stream<frame_t>& rd_data,
+                         hls::stream<frame_t>& desc_out,
+                         hls::stream_of_blocks<block_t>& ind_blk,
+                         hls::stream_of_blocks<block_t>& x_blk) {
+    ScatterDesc d;
+    d.read_framed_stream<MEM_DW>(rd_data);      // the job, in front
+    const int n = (int)d.n;
+    bool last;
+    {
+        hls::write_lock<block_t> ib(ind_blk);
+    LOAD_IND: for (int i = 0; i < n; i++) {
+#pragma HLS PIPELINE II=1
+            ib[i] = streamutils::read_boundary_word<frame_t, MEM_DW>(
+                        rd_data, last);
+        }
+    }
+    {
+        hls::write_lock<block_t> xb(x_blk);
+    LOAD_X: for (int i = 0; i < n; i++) {
+#pragma HLS PIPELINE II=1
+            xb[i] = streamutils::read_boundary_word<frame_t, MEM_DW>(
+                        rd_data, last);
+        }
+    }
+    d.write_framed_stream<MEM_DW>(desc_out);    // blocks full: go
+}"""
+
+COMP_SRC = """
+static void scatter_compute(hls::stream<frame_t>& desc_in,
+                            hls::stream<frame_t>& desc_out,
+                            hls::stream_of_blocks<block_t>& ind_blk,
+                            hls::stream_of_blocks<block_t>& x_blk,
+                            hls::stream_of_blocks<block_t>& y_blk) {
+    ScatterDesc d;
+    d.read_framed_stream<MEM_DW>(desc_in);
+    const int n = (int)d.n;
+    bool bad = false;
+    {
+        hls::read_lock<block_t> ib(ind_blk);
+        hls::read_lock<block_t> xb(x_blk);
+        hls::write_lock<block_t> yb(y_blk);
+    SCATTER: for (int i = 0; i < n; i++) {
+#pragma HLS PIPELINE II=1
+            const word_t k = ib[i];
+            if (k < (word_t)n) {
+                yb[k] = xb[i];
+            } else {
+                bad = true;
+            }
+        }
+    }
+    if (bad) {
+        d.status = ScatterStatus::BAD_INDEX;
+    }
+    d.write_framed_stream<MEM_DW>(desc_out);
+}"""
+
+STORE_SRC = """
+static void scatter_store(hls::stream<frame_t>& desc_in,
+                          hls::stream_of_blocks<block_t>& y_blk,
+                          hls::stream<frame_t>& wr_data) {
+    ScatterDesc d;
+    d.read_framed_stream<MEM_DW>(desc_in);
+    const int n = (d.status == ScatterStatus::OK) ? (int)d.n : 0;
+
+    MemWCmd wc;                                 // the write: y_addr, n words
+    wc.addr = d.y_addr;
+    wc.len = n;
+    wc.fwd_bursts = 1;
+    wc.write_framed_stream<MEM_DW>(wr_data);
+    d.write_framed_stream<MEM_DW>(wr_data);     // echoed after the write
+
+    hls::read_lock<block_t> yb(y_blk);
+STORE: for (int i = 0; i < n; i++) {
+#pragma HLS PIPELINE II=1
+        streamutils::write_boundary_word<frame_t, MEM_DW>(
+            wr_data, yb[i], i == n - 1);
+    }
+}"""
+
+
+def _pipe_src(ids, name):
+    return label(ids, L, 6.2, W, 0.3, f"demos/scatter/pipe/{name}: the task as in the demo, "
+                 "without its LOOP_TRIPCOUNT pragmas; long lines wrapped.", sz=11)
+
+
+def s_load_code(ids):
+    return [title_ph(ids, "The Load Task"),
+            colour_code(ids, L, 1.7, 7.4, LOAD_SRC, sz=8.5, role=ROLE2),
+            textbox(ids, 8.45, 1.75, 4.1, 4.3, [
+                kit.bullet("Reads the **job** first: n, and more (slide 43)", sz=14, spcBef=0),
+                kit.bullet("Section 1's two loops, unchanged, each into a block it has "
+                           "**acquired**", sz=14),
+                kit.bullet("rd_data is one stream: all of ind, then all of x.  That order is why "
+                           "ind needs a block", sz=14),
+                kit.bullet("Passes the job on **after** both blocks are full (slide 44)",
+                           sz=14)]),
+            _pipe_src(ids, "scatter_load.h"), sldnum_ph(ids)]
+
+
+def s_compute_code(ids):
+    return [title_ph(ids, "The Compute Task"),
+            colour_code(ids, L, 1.7, 7.4, COMP_SRC, sz=8.5, role=ROLE2),
+            textbox(ids, 8.45, 1.75, 4.1, 4.3, [
+                kit.bullet("Section 1's scatter loop, **block to block**: still II = 1", sz=14,
+                           spcBef=0),
+                kit.bullet("Two blocks read, one written, all three held for the loop", sz=14),
+                kit.bullet("It can release ind and x only when it can also release y: that is "
+                           "slide 28's stall", sz=14),
+                kit.bullet("Marks a bad index in the job, for the store and the response",
+                           sz=14)]),
+            _pipe_src(ids, "scatter_compute.h"), sldnum_ph(ids)]
+
+
+def s_store_code(ids):
+    return [title_ph(ids, "The Store Task"),
+            colour_code(ids, L, 1.7, 7.4, STORE_SRC, sz=9, role=ROLE2),
+            textbox(ids, 8.45, 1.75, 4.1, 4.3, [
+                kit.bullet("Takes the y block and streams it out **in order**, one word a cycle",
+                           sz=14, spcBef=0),
+                kit.bullet("The write goes where the **job** says: y_addr, and nothing at all "
+                           "for a bad job", sz=14),
+                kit.bullet("No waiting for the write to finish: the write mover and the "
+                           "response task do that, so the store can start the next job",
+                           sz=14)]),
+            _pipe_src(ids, "scatter_store.h"), sldnum_ph(ids)]
+
+
+# A practice pair, from the unit's homework: a block-reverse task, written from a skeleton.
+REV_QTAG = "A block-reverse task"
+REV_SKEL = """
+static const int N = 1024;
+typedef data_t block_t[N];
+
+static void reverse( /* (a) the ports */ ) {
+    {
+        /* (b) the locks */
+
+        /* (c) the body */
+    }
+}"""
+
+REV_SYNTAX = """
+hls::stream_of_blocks<T>& name   // a port
+
+hls::read_lock<T>  b(name);  // a full block
+hls::write_lock<T> b(name);  // an empty block
+// b[i] reads or writes it; the block is
+// released at the end of the lock's scope"""
+
+REV_SOLN = """
+static void reverse(hls::stream_of_blocks<block_t>& x_blk,   // (a)
+                    hls::stream_of_blocks<block_t>& y_blk) {
+    {
+        hls::read_lock<block_t>  xb(x_blk);                 // (b)
+        hls::write_lock<block_t> yb(y_blk);
+
+    REV: for (int i = 0; i < N; i++) {                       // (c)
+#pragma HLS PIPELINE II=1
+            yb[i] = xb[N - 1 - i];
+        }
+    }                                     // both blocks released here
+}"""
+
+ROLE_REV = {"x_blk": VIOLET, "y_blk": VIOLET, "xb": PH_LOAD, "yb": PH_STORE}
+
+
+def s_rev_practice(ids):
+    return [title_ph(ids, "A Block-Reverse Task"), pill(ids, "PRACTICE"),
+            label(ids, L, 1.7, W, 0.65, "A free-running task between two ping-pong pairs: it "
+                  "takes a full block x, fills an empty block y with y[i] = x[N−1−i], and "
+                  "releases both.  N is fixed; one call, one block.", sz=15, color=TEXT),
+            colour_code(ids, L, 2.5, 6.0, REV_SKEL, sz=11, role=ROLE_REV),
+            label(ids, 7.15, 2.45, 5.4, 0.3, "The syntax, for a block type T:", sz=12,
+                  color=MUTED),
+            colour_code(ids, 7.15, 2.8, 5.4, REV_SYNTAX, sz=10, role=ROLE_REV),
+            textbox(ids, L, 4.95, W, 1.2, [
+                part("(a)", "Write the parameter list: the task's input and its output", 15,
+                     spcBef=0),
+                part("(b)", "Write the locks", 15, spcBef=4),
+                part("(c)", "Write the body, one word a cycle", 15, spcBef=4)]),
+            homework(ids, REV_QTAG),
+            sldnum_ph(ids)]
+
+
+def s_rev_solution(ids):
+    return [title_ph(ids, "A Block-Reverse Task"), pill(ids, "SOLUTION"),
+            colour_code(ids, L, 1.75, 7.6, REV_SOLN, sz=10.5, role=ROLE_REV),
+            textbox(ids, L, 4.35, 7.6, 1.75, [
+                part("(a)", "Two ports of the **same** type.  The lock taken on each says which "
+                            "is the input", 14, spcBef=0),
+                part("(b)", "read_lock waits for a full block; write_lock for an empty one", 14,
+                     spcBef=4),
+                part("(c)", "One read of xb and one write of yb a cycle: !!II = 1!!, about N "
+                            "cycles a block", 14, spcBef=4)]),
+            errcard(ids, 8.65, 1.8, 3.9, 1.3, "Common error", [
+                "Copying x into a local array, then reversing it.  The lock **is** the array: "
+                "index it directly."], sz=13),
+            card(ids, 8.65, 3.3, 3.9, 1.5, [
+                para("**Compare homework Q2(a)**", sz=14, color=TEXT, spcAft=3),
+                para("As one kernel, reverse takes about 2n: the load overlaps nothing.  As a "
+                     "task between pairs, block k is reversed while k+1 loads: a block every "
+                     "~N.", sz=13, color=TEXT)]),
+            sldnum_ph(ids)]
+
+
+def s_task_ii(ids):
+    rows = [["", "A pipelined loop (units 7–8)", "A task pipeline (now)"],
+            ["One unit of work", "an iteration", "a **job**: a whole block"],
+            ["Latency", "cycles for one iteration", "one job alone: first input word to last "
+                                                    "output word"],
+            ["II", "cycles between iterations", "cycles between jobs, back to back"],
+            ["Set by", "the slowest resource per iteration", "the **busiest task or port** "
+                                                         "per job"]]
+    return [title_ph(ids, "Task-Level Latency and II"),
+            table(ids, L, 1.75, [2.4, 4.3, 5.1], rows, rowh=0.5, sz=14),
+            card(ids, L, 4.4, 5.6, 0.95, [
+                para("For tasks joined by blocks, stage k taking T_{k} cycles a job:", sz=13,
+                     color=TEXT, spcAft=3),
+                para("latency ≈ T_{1} + T_{2} + T_{3}      II = max(T_{1}, T_{2}, T_{3})", sz=15,
+                     color=VIOLET, b=True)]),
+            textbox(ids, 6.75, 4.4, 5.8, 1.0, [
+                kit.bullet("A job passes every stage in turn: the times **add**", sz=14,
+                           spcBef=0),
+                kit.bullet("Each stage takes a new job once it is free: the slowest one "
+                           "**paces** the rest (unit 9's rule)", sz=14)]),
+            band(ids, "Overlapping jobs lowers the II, not the latency: one job still goes "
+                      "through every stage.", y=5.55, h=0.6, sz=15),
+            sldnum_ph(ids)]
+
+
+def s_task_ii_measured(ids):
+    R, jobs = M["pipe_rows"], [7, 8, 9]
+    t0 = R[jobs[0]]["r_first"] - 30
+    colors = ["257DE0", "F47230", "00B894"]
+    lanes = [("load", "r_first", "ld_last"), ("compute", "cmp_first", "cmp_last"),
+             ("store", "st_first", "wr_bresp")]
+    rows = []
+    for name, a, b in lanes:
+        spans = []
+        for k, j in enumerate(jobs):
+            r = R[j]
+            fg = TEXT if colors[k] == "F2A600" else WHITE
+            spans.append((r[a] - t0, r[b] - t0, f"job {j}", colors[k], fg))
+        rows.append((name, spans))
+    tmax = R[jobs[-1]]["wr_bresp"] - t0 + 40
+    x, y, w, lab_w, row_h, gap = L, 2.25, W, 1.2, 0.5, 0.14
+    scale = (w - lab_w) / tmax
+    X = lambda t: x + lab_w + (t - t0) * scale
+    j8, j9 = R[8], R[9]
+    lat = j8["wr_bresp"] - j8["r_first"] + 1
+    ii = j9["r_first"] - j8["r_first"]
+    out = [title_ph(ids, "The Scatter, Measured"),
+           *gantt(ids, rows, tmax, [], x=x, y=y, w=w, lab_w=lab_w, row_h=row_h, gap=gap)[:-1]]
+    # II: between two jobs' first reads, above the load lane
+    ya = y - 0.25
+    out += [arrow(ids, X(j8["r_first"]), ya, X(j9["r_first"]), ya, VIOLET, lw=1.5),
+            arrow(ids, X(j9["r_first"]), ya, X(j8["r_first"]), ya, VIOLET, lw=1.5),
+            label(ids, X(j8["r_first"]), ya - 0.36, X(j9["r_first"]) - X(j8["r_first"]), 0.3,
+                  f"II = {ii:,}", sz=13, color=VIOLET, b=True, align="ctr")]
+    # latency: job 8, first read to last write response, below the store lane
+    yl = y + 3 * (row_h + gap) + 0.12
+    out += [arrow(ids, X(j8["r_first"]), yl, X(j8["wr_bresp"]), yl, TEAL, lw=1.5),
+            arrow(ids, X(j8["wr_bresp"]), yl, X(j8["r_first"]), yl, TEAL, lw=1.5),
+            label(ids, X(j8["r_first"]), yl + 0.04, X(j8["wr_bresp"]) - X(j8["r_first"]), 0.3,
+                  f"latency of job 8 = {lat:,}", sz=13, color=TEAL, b=True, align="ctr")]
+    b = M["pipe"]["busy"]
+    out += [band(ids, f"Stages: load {b['load']:,}, compute {b['compute']}, store "
+                      f"{b['write port']} (to the last write response).  II = the load's "
+                      f"**{ii:,}**; latency ≈ their sum, **{lat:,}**.", y=4.75, h=0.62, sz=14),
+            label(ids, L, 5.5, W, 0.6, "Compute and store sit idle half of each period: the "
+                  "load, at the read port, paces the pipeline.  A faster compute would shorten "
+                  "the latency, not the II.", sz=14, color=TEXT),
+            label(ids, L, 6.15, W, 0.3, PIPE_MEASURED + "  Jobs 7–9, n = 512; a few cycles "
+                  "between stages are the handshakes.", sz=11),
+            sldnum_ph(ids)]
+    return out
+
+
+IIQ = "Task-level latency and II"
+
+
+def s_iiq_practice(ids):
+    return [title_ph(ids, "Latency and II"), pill(ids, "PRACTICE"),
+            textbox(ids, L, 1.7, W, 1.7, [
+                para("A task pipeline, **load → compute → store**, joined by ping-pong blocks, "
+                     "processes jobs of n 32-bit words in, n 32-bit words out.  The compute "
+                     "needs the whole block before it starts, and takes **n / U** cycles with "
+                     "the loop unrolled by U.  The input and output ports each carry **BW** bits "
+                     "a cycle.", sz=15, color=TEXT)]),
+            label(ids, L, 2.75, W, 0.4, "Find the latency of one job and the II, in terms of "
+                  "n, when:", sz=15, color=TEXT),
+            textbox(ids, L, 3.25, 6.0, 2.0, [
+                part("(a)", "U = 1, BW = 32", 15, spcBef=0),
+                part("(b)", "U = 1, BW = 64", 15, spcBef=4),
+                part("(c)", "U = 2, BW = 64", 15, spcBef=4),
+                part("(d)", "U = 4, BW = 64", 15, spcBef=4)]),
+            textbox(ids, 6.9, 3.25, 5.65, 1.5, [
+                part("(e)", "What did unrolling by 4 buy over unrolling by 2?", 15, spcBef=0)]),
+            homework(ids, IIQ),
+            sldnum_ph(ids)]
+
+
+def s_iiq_solution(ids):
+    rows = [["", "Load", "Compute", "Store", "Latency", "II"],
+            ["(a) U 1, BW 32", "n", "n", "n", "3n", "n"],
+            ["(b) U 1, BW 64", "n/2", "**n**", "n/2", "2n", "!!n!!: compute"],
+            ["(c) U 2, BW 64", "n/2", "n/2", "n/2", "1.5n", "!!n/2!!"],
+            ["(d) U 4, BW 64", "**n/2**", "n/4", "**n/2**", "1.25n", "!!n/2!!: I/O"]]
+    return [title_ph(ids, "Latency and II"), pill(ids, "SOLUTION"),
+            label(ids, L, 1.7, W, 0.4, "Load and store: 32n / BW cycles.  Compute: n / U.  "
+                  "Latency = the sum; II = the largest.", sz=15, color=TEXT),
+            table(ids, L, 2.2, [2.3, 1.2, 1.4, 1.2, 1.5, 2.2], lo.ctr(rows), rowh=0.45,
+                  sz=14),
+            textbox(ids, L, 4.65, 7.1, 1.4, [
+                part("(e)", "Latency only: 1.5n → 1.25n.  The II stays n/2, set by the ports.  "
+                            "Twice the compute hardware for no more jobs a second", 14,
+                     spcBef=0)]),
+            errcard(ids, 8.2, 4.6, 4.35, 1.3, "Common error", [
+                "\"Unroll 4 is twice as fast as unroll 2.\"  Only while the compute is the "
+                "busiest stage.  In (d) it is not."], sz=13),
+            sldnum_ph(ids)]
+
+
+def s_needs_job(ids):
+    rows = [["Task", "Needs from the job"],
+            ["load", "n"], ["compute", "n; sets status if an index is bad"],
+            ["store", "y_addr, n, status"], ["response", "job_id, status"]]
+    return [title_ph(ids, "Every Task Needs the Job"),
+            col(ids, L, 6.3, [
+                "Each task works on a **different job**",
+                ("-", "No task can be told about its job on the side: by the time the store "
+                      "needs job k's y_addr, the command in hand is job k+2's"),
+                "So a small **descriptor** travels in front of each job's data",
+                ("-", "Four words: job_id, status, n, y_addr.  Section 4 does it properly"),
+                "Every job passes **every** task, even one that moves nothing",
+                ("-", "Refused: n = 0.  Bad index: stored as 0 words.  Skipping a task would "
+                      "put the ping-pong pairs out of step")],
+                y=1.75, h=3.6, sz=16, sub=14),
+            table(ids, 7.55, 1.85, [1.5, 3.5], rows, rowh=0.46, sz=14),
+            band(ids, "Once tasks work on different jobs, a job's parameters must travel with its "
+                      "data.", y=5.45, h=0.6, sz=16),
+            sldnum_ph(ids)]
+
+
+def s_csim_trap(ids):
+    return [title_ph(ids, "A C-Simulation Trap"),
+            col(ids, L, 6.4, [
+                "First version: the load sent the job **first**, then filled its blocks",
+                ("-", "RTL: correct.  C simulation: job 1 right, every later job mostly zeros"),
+                "Vitis's C model of stream_of_blocks hands a block to the reader at the writer's "
+                "**acquire**; its release does nothing",
+                ("-", "Right for a DATAFLOW region, where the writer finishes before the reader "
+                      "runs.  Free-running tasks are threads"),
+                "Fix: pass the job on only **after** the blocks are full"],
+                y=1.75, h=4.0, sz=16, sub=14),
+            card(ids, 7.5, 1.85, 5.05, 1.15, [
+                para("**The descriptor becomes \"your blocks are ready\".**", sz=14, color=TEXT,
+                     spcAft=3),
+                para("It costs the hardware nothing: the compute could not start on an unfilled "
+                     "block anyway.", sz=13, color=TEXT)]),
+            errcard(ids, 7.5, 3.2, 5.05, 1.45, "The lesson", [
+                "C simulation and RTL can disagree **both ways**.  A passing C simulation is not "
+                "proof of the hardware, nor a failing one of a bug.  XSI is the check."], sz=13),
+            label(ids, L, 6.15, W, 0.3, "Details: docs › Demos › Scatter › Tasks and "
+                  "descriptor, and demos/scatter/README.md.", sz=11),
+            sldnum_ph(ids)]
+
+
+def s_blocks_practice(ids):
+    return [title_ph(ids, "Blocks or Streams?"), pill(ids, "PRACTICE"),
+            label(ids, L, 1.7, W, 0.4, "The scatter uses three ping-pong pairs: ind, x, y.",
+                  sz=15, color=TEXT),
+            textbox(ids, L, 2.25, W, 3.6, [
+                part("(a)", "Could **x** be a FIFO instead of a block?  What would it save, and "
+                            "what would it tie together?", 15, spcBef=0),
+                part("(b)", "If the read mover delivered ind and x **interleaved**, ind[0], "
+                            "x[0], ind[1], x[1], …, which pairs could become FIFOs?", 15),
+                part("(c)", "For the **scatter-add**, y[ind[i]] += x[i], with repeated "
+                            "indices, does any of your answers change?", 15)]),
+            homework(ids, "Blocks or streams"),
+            sldnum_ph(ids)]
+
+
+def s_blocks_solution(ids):
+    return [title_ph(ids, "Blocks or Streams?"), pill(ids, "SOLUTION"),
+            textbox(ids, L, 1.7, 7.2, 4.4, [
+                part("(a)", "Yes: x is read in order, x[i] with ind[i].  It saves two blocks of "
+                            "BRAM.  But the compute now runs **in step with the read port**, and "
+                            "a stall after it, like slide 28's, stops the memory reads", 15,
+                     spcBef=0),
+                part("(b)", "**ind and x** both: each pair arrives together.  Only y must be a "
+                            "block (homework Q2(d))", 15),
+                part("(c)", "No: y is still written in any order, so still a block, and the "
+                            "store still waits for the last write.  What changes is the "
+                            "**compute**: a read-modify-write.  Section 6", 15)]),
+            errcard(ids, 8.25, 1.75, 4.3, 1.25, "Common error", [
+                "\"x must be a block because ind is.\"  Each channel is decided by its own "
+                "write and read order."], sz=13),
+            sldnum_ph(ids)]
+
+
+def s_s2_next(ids):
+    p, u = M["pipe"], M["util"][512]
+    return [title_ph(ids, "Where We Are Going"),
+            col(ids, L, W, [
+                "The tasks exist, joined by ping-pong pairs",
+                ("-", "Each phase can work on a different job"),
+                "Section 3: **how much do they overlap?**",
+                ("-", f"Measured: a job every **{p['period']:,}** cycles, against {u['span']:,} "
+                      "for one task"),
+                ("-", "The period, the latency, and which resource sets each"),
+                "Section 4: the descriptor and the framed movers, properly"],
+                y=1.75, h=3.5, sz=18, sub=15),
+            band(ids, "A ping-pong pair lets two tasks overlap; it cannot make the slower one "
+                      "faster.", y=5.45, h=0.6, sz=16),
+            sldnum_ph(ids)]
+
+
 # --------------------------------------------------------------------- plan ---
 PLAN = [
     ("old", 1, None), ("old", 2, s_objectives), ("new", s_outline(0)),
@@ -663,8 +1518,24 @@ PLAN = [
     ("new", s_where_left), ("new", s_scatter_example), ("new", s_why_block),
     ("new", s_scatter_format), ("new", s_seq_kernel), ("new", s_seq_load),
     ("new", s_seq_store), ("new", s_seq_job), ("new", s_seq_busy), ("new", s_seq_b2b),
-    ("new", s_why_not_faster), ("new", s_pr_practice), ("new", s_pr_solution),
+    ("new", s_why_not_faster),
+    ("new", s_avg_practice), ("new", s_avg_solution),
+    ("new", s_phases_practice), ("new", s_phases_solution),
     ("new", s_demo), ("new", s_where_going),
+    # section 2: load, compute and store as tasks
+    ("new", s_outline(1)),
+    ("new", s_three_tasks), ("new", s_stream_or_block),
+    ("new", s_pingpong), ("new", s_ownership), ("new", s_pp_hardware),
+    ("new", s_pp_signals), ("new", s_pp_stall),
+    ("new", s_ppt_practice), ("new", s_ppt_solution), ("new", s_ring),
+    ("new", s_sob), ("new", s_task_graph),
+    ("new", s_load_code), ("new", s_compute_code), ("new", s_store_code),
+    ("new", s_rev_practice), ("new", s_rev_solution),
+    ("new", s_task_ii), ("new", s_task_ii_measured),
+    ("new", s_iiq_practice), ("new", s_iiq_solution),
+    ("new", s_needs_job), ("new", s_csim_trap),
+    ("new", s_blocks_practice), ("new", s_blocks_solution),
+    ("new", s_s2_next),
 ]
 EXPECTED = {1: "Unit 9", 2: "Learning Objectives"}
 

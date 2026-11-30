@@ -234,6 +234,120 @@ section 5's second read bundle.
 
 Takeaway: *Next: give load, compute and store their own tasks.*
 
+## Section 2: Load, compute, store as tasks (draft, 2026-11-29)
+
+Slide numbers continue from section 1 (20 slides). Section 2 is the structure: the tasks, what
+crosses between them, and the buffer that joins them. Section 3 is the timing of the whole
+pipeline (measured period 1,123), section 4 the descriptor and framed movers in depth.
+
+The task graph starts as **three tasks** (load, compute, store); control, the movers and
+response are added only on the task-graph slide.
+
+### 21. One Task per Phase
+Section 1's single task beside three: load, compute, store. Each phase can work on a different
+job. Takeaway: *to overlap jobs, the phases must be separate hardware that runs at once.*
+
+### 22. What Crosses Between the Tasks?
+The local arrays of the sequential kernel become channels between tasks. A stream (FIFO) or a
+block?
+
+### 23. Stream or Block?
+- `y` must be a block: the compute writes `y[ind[i]]` in any order, the store reads in order.
+- `ind` must be a block: all of `ind` arrives before any `x` (homework Q2(c)).
+- `x`: a block in the demo; whether it must be is the practice question.
+- Takeaway: *a block when the reader's order differs from the writer's.*
+
+### 24. The Ping-Pong Buffer
+The general idea, before any Vitis: two buffers, the writer fills one while the reader empties
+the other, then they swap. Used everywhere: double-buffered displays (front/back frame buffer),
+DMA into a buffer pair, audio I/O, GPU shared-memory tiles, a NIC's descriptor rings. One
+buffer would serialise writer and reader, which is section 1's kernel.
+
+### 25. Ownership: Acquire and Release
+Each buffer is owned by exactly one side at a time. The protocol, in general terms:
+- writer: **acquire** an empty buffer (wait if none), fill it, **release** it as full;
+- reader: **acquire** a full buffer (wait if none), use it, **release** it as empty.
+Vitis spells these `hls::write_lock` / `hls::read_lock`; the lock's scope is the acquire to the
+release.
+
+### 26. In Hardware: One Two-Port BRAM
+Taken from the RTL Vitis generated for `ind_blk`
+(`proj_pipe/sol/syn/verilog/scatter_pipe_ind_blk_RAM_AUTO_1R1W.v`, ~100 lines, quotable):
+- One two-port memory of 2N words (`..._memcore`). Writer (initiator) on port 0 at
+  `{i_address0, iptr}`, reader (target) on port 1 at `{t_address0, tptr}`. The buffer index is
+  the address **LSB** in Vitis (either bit works; the MSB is easier to draw, so draw the MSB and
+  footnote what Vitis does). No copying: a swap moves a pointer.
+- Control is three registers: `iptr` (the buffer the writer owns), `tptr` (the reader's),
+  `count` (full buffers). Writer side: `i_full_n` out, `i_write` in (release = push, advances
+  `iptr`, `count++`). Reader side: `t_empty_n` out, `t_read` in (release = pop, advances
+  `tptr`, `count--`). Acquire is simply waiting on `i_full_n` / `t_empty_n`.
+- The two ports never address the same buffer at once, so there is nothing to arbitrate:
+  ownership *is* the arbitration.
+- Figure: the memory split in two, the two ports, `iptr`/`tptr`, `count`, the four handshake
+  signals.
+
+### 27. The Signals Over Time
+A waveform for four jobs with load time L and compute time C (L > C, as in the scatter):
+`iptr`, `tptr`, `count`, `i_full_n`, `t_empty_n`, `i_write`, `t_read`, the writer's and reader's busy intervals, and where each
+waits. Ideally measured: the PIPO handshake signals of `ind_blk`/`x_blk` from the XSI VCD of
+`scatter_pipe`, with a "Measured:" footer. Shows: the reader starts one block behind the writer;
+the slower side sets the pace; the faster side waits on its flag.
+
+### 28. PRACTICE: Ping-Pong Timing
+Writer takes L cycles per block, reader C. (a) With one buffer, cycles for J jobs? (b) With
+two? (c) When does the writer stall, and on which signal? (d) A case where L and C alternate
+(e.g. 100/300 jobs): does two buffers still reach the average rate? Candidate third homework
+question.
+
+### 29. SOLUTION
+(a) J(L + C). (b) about L + C + (J−1)·max(L, C). (c) when C > L, on `full_n`: both buffers full.
+(d) no: with alternating times, two buffers lose cycles each switch, which motivates slide 30.
+Common error: assuming two buffers make the pair run at the *faster* side's rate.
+
+### 30. The Ring Buffer: K Buffers
+- K > 2 buffers in a ring: write and read pointers mod K, a count of full buffers. Ping-pong is
+  K = 2; a FIFO is the ring with blocks of one word.
+- The punchline from slide 26's RTL: it already *is* a ring. `iptr`/`tptr` wrap at a
+  `BufferCount` parameter; ping-pong is that module with `BufferCount = 2`.
+- More buffers do **not** raise the average rate (still the slower side); they absorb
+  *variation* in job times, as a deeper FIFO does.
+- Cost: K·N words of BRAM, and K jobs of latency in flight.
+- Vitis: `hls::stream_of_blocks<block_t, K>`; the depth defaults to 2
+  (`template<typename T, int DEPTH=2>` in Vitis 2025.1's `hls_streamofblocks.h`).
+
+### 31. `hls::stream_of_blocks`
+The Vitis spelling of slides 24–26: declaration, `write_lock` in the load task, `read_lock` in
+the compute task, the lock released at the end of its scope. Three pairs in the scatter: `ind`,
+`x`, `y`.
+
+### 32. The Task Graph
+Now the full graph: control, read mover, load, compute, store, write mover, response; FIFOs and
+the three block pairs. Phase tasks in the section 1 colours, the rest grey.
+
+### 33–35. The Load, Compute and Store Tasks (code)
+One slide each, from `demos/scatter/pipe/scatter_*.h`.
+
+### 36. Every Task Needs the Job
+`n`, `y_addr`, `status`: a small header in front of each job's data (section 4 does it
+properly). Refused and bad-index jobs pass every task with `n = 0`, keeping the block pairs in
+step.
+
+### 37. A C-Simulation Trap
+The C model hands a block over at the writer's *acquire* (slide 25's terms make this easy to
+say). Send the header after the blocks are full. C sim and RTL can disagree both ways.
+
+### 38. PRACTICE: Blocks or Streams?
+(a) Could `x` be a FIFO? What would that tie together? (b) If `ind` and `x` arrived interleaved,
+which blocks could go? (c) For scatter-add, does anything change?
+
+### 39. SOLUTION
+
+### 40. Where We Are Going
+The tasks exist; section 3 measures how much they overlap.
+
+Open question: section 2 is now ~20 slides. Slides 24–31 could be their own section ("Ping-pong
+and ring buffers") between the current sections 2 and 3.
+
 ## Open items
 
 - [x] `demos/scatter` `seq` design (`scatter_seq.py`, 2026-11-29): passes C
@@ -256,12 +370,31 @@ Takeaway: *Next: give load, compute and store their own tasks.*
       from `demos/scatter/results`. Changes from the outline above:
       - slide 14 uses "a scatter that takes no time at all" (1.30×), not "unroll by 4": an
         unrolled scatter needs banked y, which comes later;
-      - the practice adds "10 jobs pipelined" (first job + 9 periods, 1.82×);
+      - the practice pair is now the homework's questions (2026-11-29), replacing "Where the
+        Time Goes": "Overlapping load, compute and store" (avg2), practice and full solution;
+        and "Which phases can overlap", with only part (a), Reverse, solved on the slide;
+        parts (b)–(d) are left to the homework in hwdesign-soln
+        `units/unit10_taskpipelining/prob/taskpipelining.xml`;
       - slide 18, "Where We Are Going", shows `compare.png` as the section's close.
 - [x] `docs/demos/scatter/` (2026-11-29): `index.md`, `seq.md`, `pipe.md`, `pipe_tasks.md`,
       linked from unit 10 in `docs/nyu/units.md`. Still to do: add the deck's PDF/pptx links to
       `units.md` when it is published, and a scatter-add page with section 6.
-- [ ] Sections 2–6 of the deck.
+- [x] Section 2 built (2026-11-29): slides 21–41, as drafted above, with the ping-pong material
+      in the middle (24–31).  Changes from the draft:
+      - slide 27 is **measured**, not drawn: `results/pipe/pingpong_steady.png` (ind_blk, jobs
+        7–9) from the back-to-back VCD, which already dumps every PIPO handshake signal;
+      - a new slide 28, "A Stall Travels Backwards" (`pingpong_stall.png`, jobs 2–4): job 2's
+        1,024-word store holds the compute's y release, the compute holds x, the load waits on
+        x_blk's i_full_n for 741 cycles;
+      - both figures come from `scatter_timing.pingpong_figures`, called by the pipe timing step;
+        events in `results/pipe/pingpong.json`;
+      - found in the RTL and the trace: i_full_n gates the *release* and drops once one block
+        waits (count = K − 1); Vitis releases a task's blocks together at the end of its job (the
+        load releases ind_blk one cycle before x_blk), not at each lock's scope end. Both are on
+        the slides (26, 32);
+      - the practice timing numbers (slides 29–31) come from a model of that control: 2 blocks
+        reach max(L, C); alternating 200/600 against 400 needs 3 blocks.
+- [ ] Sections 3–6 of the deck.
 - [ ] N_MAX and the word layout: one element per 32-bit word (as in unit 9),
       not the interleaver's two per 64-bit word.
 - [ ] Slide 9: show the three explicit loops (recommended: it matches the LCS
