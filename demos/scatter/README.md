@@ -6,15 +6,24 @@ to be held on chip until the last element lands. Each job therefore has three ph
 **load** `ind` and `x`, **compute** the scatter, **store** `y`. Unit 10 uses it to show why
 those phases should run as separate, overlapping tasks.
 
-Every kernel is free-running (`ap_ctrl_none`), built from `hls::task`s, and reaches memory only
-through Waveflow's data movers, as in unit 9's `histogram` demo.
+Every kernel is free-running (`ap_ctrl_none`) and built from `hls::task`s. `seq` and `pipe`
+reach memory only through Waveflow's data movers, as in unit 9's `histogram` demo; `stream` has
+no memory at all, so the three tasks can be taught on their own (unit 10, section 2) before the
+movers come back (section 3).
 
 ## Designs
 
 | Design | Script | Directory | What it is |
 | --- | --- | --- | --- |
 | `seq` | `scatter_seq.py` | `seq/` | `scatter_seq`: one kernel task and the two plain movers. One job at a time, one phase at a time: load `ind` and `x` into buffers, scatter, store `y`, wait for the `MemComplete`, respond. |
-| `pipe` | `scatter_pipe.py` | `pipe/` | `scatter_pipe`: control, load, compute, store and response tasks on the framed movers, with ping-pong blocks between load, compute and store and one `ScatterDesc` per job. Consecutive jobs overlap. |
+| `stream` | `scatter_stream.py` | `stream/` | `scatter_stream`: load, compute and store tasks with ping-pong blocks between them, one stream in and one stream out, no memory. Each job's `ScatterJob` header heads its data on `s_in`, rides from task to task, and heads its result on `s_out`. Consecutive jobs overlap. |
+| `pipe` | `scatter_pipe.py` | `pipe/` | `scatter_pipe`: the same three tasks with memory behind them: control, load, compute, store and response tasks on the framed movers, and one `ScatterDesc` per job. |
+
+```
+scatter_stream:
+s_in -[job|ind|x]-> load ==ind_blk, x_blk==> compute ==y_blk==> store -[job|y]-> s_out
+                       \---job_lc--->/            \---job_cs--->/
+```
 
 ```
 scatter_seq:
@@ -56,9 +65,11 @@ whatever the buffer held.
 | `scatter_golden.py` | the test jobs, the memory image, and the NumPy golden |
 | `scatter_timing.py` | measures each job's phases and each resource's utilization from the waveform, and draws them |
 | `scatter_build.py` | the build steps, shared by every design |
-| `scatter_seq.py`, `scatter_pipe.py` | the build for each design |
+| `scatter_seq.py`, `scatter_stream.py`, `scatter_pipe.py` | the build for each design |
 | `run.tcl` | the Vitis HLS script: `csim` or `synth` of one design per invocation |
 | `seq/scatter_seq.cpp`, `seq/scatter_seq.h` | the sequential kernel |
+| `stream/scatter_stream.cpp` | the streaming kernel's top: three `hls::task`s |
+| `stream/scatter_types.h`, `scatter_load.h`, `scatter_compute.h`, `scatter_store.h` | its shared types and three task bodies |
 | `pipe/scatter_pipe.cpp` | the pipelined kernel's top: seven `hls::task`s |
 | `pipe/scatter_types.h`, `scatter_control.h`, `scatter_load.h`, `scatter_compute.h`, `scatter_store.h`, `scatter_response.h` | its shared types and five task bodies |
 | `<design>/tb_scatter_<design>.cpp`, `<design>/tb_xsi_scatter_<design>.cpp` | each design's C simulation and XSI testbenches |
@@ -70,8 +81,13 @@ In `hwdesign-venv`, with Vitis and Vivado 2025.1 installed:
 ```bash
 python scatter_seq.py                          # everything, about 2 minutes
 python scatter_seq.py --through verify_csim    # C simulation only, about 30 s
+python scatter_stream.py                       # the three tasks on streams, about 2 minutes
 python scatter_pipe.py                         # build seq first: its figure compares the two
 ```
+
+`stream` is checked differently: it has no memory, so every word of `s_out` -- each job's
+header and its `y` -- is checked against the golden. Its figures are `pingpong_steady.png` and
+`pingpong_stall.png`, the measured ping-pong handshake (`pipe` draws the same pair).
 
 The steps are `gen_include`, `vectors`, `csim`, `verify_csim`, `synth`, `xsi`, `verify_xsi`
 and `timing`. After both simulations, every word of memory and every response is checked
@@ -107,6 +123,19 @@ from the command's last word.
 
 Synthesis gives II = 1 for all four loops, 8 BRAM (the three buffers), and an estimated Fmax
 of 137 MHz.
+
+`scatter_stream`, the same jobs, n = 512 back to back:
+
+| | `scatter_stream` |
+| --- | --- |
+| II: a job every | **1,035**: the load, 2n + 3 words of `s_in` at one a cycle |
+| latency, first word in to last word out | 2,075 |
+| per job, busy: load / compute / store | 1,035 / 517 / 518 |
+| all nine jobs, back to back, against one at a time | 13,833 against 19,941 |
+| BRAM, FF, LUT, est. Fmax | 12, 0.8k, 1.5k, 154 MHz |
+
+A refused job's 2n words still cross `s_in`: a stream cannot skip them, so the load reads and
+drops them.
 
 `scatter_pipe`, the same jobs:
 

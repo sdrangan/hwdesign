@@ -839,6 +839,100 @@ def pingpong_figures(vcd_path: Path, top: str, job_ids: list[int], out_dir: Path
     return data
 
 
+# ------------------------------------------------------------ scatter_stream --
+#: scatter_stream's beats: its two ports, and the compute task's job FIFOs either side of it.
+BEATS_STREAM = {
+    "in":    ("s_in_TVALID", "s_in_TREADY"),
+    "c_in":  ("scatter_compute_U0_job_lc_read", "job_lc_empty_n"),
+    "c_out": ("scatter_compute_U0_job_cs_write", "job_cs_full_n"),
+    "out":   ("s_out_TVALID", "s_out_TREADY"),
+}
+
+#: Its stages: label, start key, end key.  The load is the job's words on s_in, the store its
+#: words on s_out; each is one word a cycle when nothing waits.
+STREAM_STAGES = [("load", "in_first", "in_last"), ("compute", "cmp_first", "cmp_last"),
+                 ("store", "out_first", "out_last")]
+
+
+def job_table_stream(trace: dict[str, np.ndarray], jobs, n_max: int, job_words: int) -> list[dict]:
+    """One row per job of scatter_stream.  Every job's words cross s_in, a refused one's too
+    (the load drops them); every job's header crosses s_out, followed by y for a good job."""
+    b = beat_cycles(trace, BEATS_STREAM)
+    nst = [j.n if j.ok else 0 for j in jobs]
+    inb = _split(b["in"], [job_words + 2 * j.n for j in jobs])
+    outb = _split(b["out"], [job_words + n for n in nst])
+    c_in = _split(b["c_in"], [job_words] * len(jobs))
+    c_out = _split(b["c_out"], [job_words] * len(jobs))
+    rows = []
+    for k, j in enumerate(jobs):
+        row = {"job_id": j.job_id, "n": j.n, "status": j.status().name,
+               "in_first": _first(inb[k]), "in_last": _last(inb[k]),
+               "cmp_first": _last(c_in[k]), "cmp_last": _first(c_out[k]),
+               "out_first": _first(outb[k]), "out_last": _last(outb[k])}
+        if row["out_last"] is not None and row["in_first"] is not None:
+            row["latency"] = row["out_last"] - row["in_first"] + 1
+        # totals() measures a job from cmd_last to resp_last: here, its first word in to its
+        # last word out.
+        row["cmd_last"], row["resp_last"] = row["in_first"], row["out_last"]
+        rows.append(row)
+    return rows
+
+
+def steady_state_stream(rows: list[dict], n: int = 512) -> dict | None:
+    """The II and latency of the last run of equal, stored jobs of size *n*: the gaps between
+    their first input words, each stage's busy time per job, and their latency."""
+    run: list[dict] = []
+    for r in rows:
+        run = run + [r] if (r["n"] == n and r["status"] == "OK") else []
+    if len(run) < 3:
+        return None
+    gaps = [b["in_first"] - a["in_first"] for a, b in zip(run, run[1:])]
+    busy = {lbl: int(np.median([_span(r, a, b) for r in run[1:]])) for lbl, a, b in STREAM_STAGES}
+    return {"n": n, "jobs": [r["job_id"] for r in run], "periods": gaps,
+            "period": int(np.median(gaps)), "busy": busy, "busiest": max(busy, key=busy.get),
+            "latency": int(np.median([r["latency"] for r in run[1:]]))}
+
+
+def format_stream(rows: list[dict], ss: dict | None) -> str:
+    cols = ["job", "n", "status", "first in", "latency"] + [lbl for lbl, _, _ in STREAM_STAGES]
+    lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for r in rows:
+        spans = [_span(r, a, b) for _, a, b in STREAM_STAGES]
+        lines.append(f"| {r['job_id']} | {r['n']} | {r['status']} | {r['in_first']} | "
+                     f"{r.get('latency', '-')} | " +
+                     " | ".join("-" if s is None else str(s) for s in spans) + " |")
+    text = ("Each job: its first word in, its latency (first word in to last word out), and each "
+            "stage's busy span.\n\n" + "\n".join(lines))
+    if ss:
+        text += (f"\n\nSteady state, jobs {ss['jobs']} (n = {ss['n']}): first words "
+                 f"{ss['periods']} cycles apart, II {ss['period']}, latency {ss['latency']}.  "
+                 "Busy per job: " + ", ".join(f"{k} {v}" for k, v in ss["busy"].items()) +
+                 f".  Busiest: {ss['busiest']}.")
+    return text
+
+
+def measure_stream(vcd_path: Path, top: str, jobs, n_max: int, cmd_words: int, resp_words: int,
+                   out_dir: Path, name: str, figure: bool) -> dict:
+    """timing_<name>.json and .md into *out_dir*; with *figure*, the ping-pong figures too.
+    (*cmd_words* and *resp_words* are the memory designs'; the stream's header is a ScatterJob.)"""
+    from scatter_schema import ScatterJob, ScatterStatus
+
+    job_words = _nwords(ScatterJob, job_id=0, status=ScatterStatus.OK, n=0)
+    trace = load_trace(vcd_path, top, sorted({s for v in BEATS_STREAM.values() for s in v}))
+    rows = job_table_stream(trace, jobs, n_max, job_words)
+    ss = steady_state_stream(rows) if name == "back_to_back" else None
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"timing_{name}.json").write_text(
+        json.dumps({"rows": rows, "steady_state": ss}, indent=2) + "\n", encoding="utf-8")
+    table = f"scatter_stream ({name}):\n\n" + format_stream(rows, ss)
+    (out_dir / f"timing_{name}.md").write_text(table + "\n", encoding="utf-8")
+    png = None
+    if figure and ss:
+        pingpong_figures(vcd_path, top, [r["job_id"] for r in rows], out_dir)
+        png = out_dir / "pingpong_steady.png"
+    return {"rows": rows, "steady_state": ss, "table": table, "png": png}
+
+
 def measure_pipe(vcd_path: Path, top: str, jobs, n_max: int, cmd_words: int, resp_words: int,
                  out_dir: Path, name: str, figure: bool) -> dict:
     """timing_<name>.json and .md into *out_dir*; with *figure*, compare.png too: the steady-state

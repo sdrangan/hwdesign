@@ -13,16 +13,22 @@ for the wider plan.
 
 ## Deck sections
 
+Restructured 2026-11-29: four sections, scatter-add dropped (the lecture is long enough; the
+blocks-or-streams practice still raises the read-modify-write).
+
 1. **The sequential kernel** (motivation; detailed below)
-2. **Load, compute, store as tasks**: local blocks, `hls::stream_of_blocks`
-3. **Overlapping jobs**: ping-pong, throughput = the slowest stage (unit 9's
-   crossbar rule, `max(B1, B2, B3)`), latency vs. period
-4. **The descriptor travels with the data**: the framed reader and writer,
-   completion that names its job
-5. **Balancing and deadlock**: the stage that bounds the period, a second read
-   bundle, FIFO depth, why a hang is not a wrong answer
-6. **Scatter-add**: pipelining a read-modify-write (II, forwarding, banked
-   accumulators); the histogram was one all along
+2. **Load, compute, store as tasks**, on streams, no memory: `demos/scatter`'s
+   `scatter_stream` (three tasks, `s_in` -> load -> compute -> store -> `s_out`).
+   Ping-pong and ring buffers, the task code, task-level latency and II, the
+   job header as descriptor. Built: slides 21-47.
+3. **Memory in the pipeline**: the same three tasks with memory behind them,
+   `scatter_pipe`: five tasks (read mover, load, compute, store, write mover,
+   plus control and response), the descriptor through the framed movers,
+   completion that names its job, the read port as the bottleneck (1,123 vs
+   the stream's 1,035). The seven-task graph is kept in the builder as
+   `s_task_graph_mem`.
+4. **Deadlock**: FIFO and header depth, a lost or skipped job token, why a
+   hang is not a wrong answer.
 
 Unit 9 makes promises this deck has to keep:
 - two buffers (slide 20, "Block 2 holds A while it receives B");

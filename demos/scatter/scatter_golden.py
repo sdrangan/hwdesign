@@ -195,6 +195,73 @@ def check(jobs: list[Job], mem_out: np.ndarray, resp_words: np.ndarray) -> list[
     return fails
 
 
+# ------------------------------------------------------------ scatter_stream --
+# The streaming design has no memory: each job goes in on s_in and its result comes out on s_out,
+# each headed by a ScatterJob.  The same jobs, the same golden y.
+
+def _job_words(job_id: int, status: ScatterStatus, n: int) -> np.ndarray:
+    from scatter_schema import ScatterJob
+    return np.asarray(ScatterJob(job_id=job_id, status=status, n=n).serialize(word_bw=MEM_DW),
+                      dtype=np.uint32)
+
+
+def job_nwords() -> int:
+    return len(_job_words(0, ScatterStatus.OK, 0))
+
+
+def in_bursts(jobs: list[Job]) -> list[np.ndarray]:
+    """Each job as it goes on s_in: its header (status OK, its n), then n indices, then n
+    samples.  A refused job's 2n words are there too -- a stream cannot skip them -- as zeros."""
+    out = []
+    for j in jobs:
+        data = (np.concatenate([j.ind, j.x]) if len(j.ind)
+                else np.zeros(2 * j.n, dtype=np.uint32))
+        out.append(np.concatenate([_job_words(j.job_id, ScatterStatus.OK, j.n), data]))
+    return out
+
+
+def out_bursts(jobs: list[Job]) -> list[np.ndarray]:
+    """Each job's result as it should come out on s_out: its header (the final status, and n set
+    to the words that follow), then y for a good job, nothing otherwise."""
+    out = []
+    for j in jobs:
+        y = j.y() if j.ok else np.zeros(0, dtype=np.uint32)
+        out.append(np.concatenate([_job_words(j.job_id, j.status(), len(y)), y]))
+    return out
+
+
+def check_stream(jobs: list[Job], words: np.ndarray) -> list[str]:
+    """Every word of s_out, job by job.  Returns the failures."""
+    fails, k, h = [], 0, job_nwords()
+    words = np.asarray(words, dtype=np.uint32)
+    for j, want in zip(jobs, out_bursts(jobs)):
+        got = words[k:k + len(want)]
+        if len(got) < len(want):
+            fails.append(f"job {j.job_id}: {len(got)} of {len(want)} words out")
+            return fails
+        if not np.array_equal(got[:h], want[:h]):
+            fails.append(f"job {j.job_id}: header {got[:h].tolist()}, expected {want[:h].tolist()}")
+            return fails                        # the rest cannot be aligned
+        bad = np.flatnonzero(got[h:] != want[h:])
+        if len(bad):
+            fails.append(f"job {j.job_id}: {len(bad)} of {j.n} outputs differ, first y[{bad[0]}]: "
+                         f"got {got[h + bad[0]]:#x}, expected {want[h + bad[0]]:#x}")
+        k += len(want)
+    if len(words) != k:
+        fails.append(f"{len(words) - k} words after the last job")
+    return fails
+
+
+def stream_results(jobs: list[Job], words: np.ndarray) -> list[tuple[int, int, int]]:
+    """(job_id, status, n) from each header on s_out, as far as the words go."""
+    out, k, h = [], 0, job_nwords()
+    while k + h <= len(words):
+        jid, st, n = (int(w) for w in words[k:k + h])
+        out.append((jid, st, n))
+        k += h + n
+    return out
+
+
 def write_raw(path: Path, words: np.ndarray) -> Path:
     """Raw little-endian uint32: what the C simulation testbench reads."""
     path.parent.mkdir(parents=True, exist_ok=True)
