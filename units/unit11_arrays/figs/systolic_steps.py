@@ -204,20 +204,20 @@ def _queue(lines, x0, y0, dx, dy, values, style, waitstyle):
             lines.append(rf"\node[{waitstyle}] at ({x:.2f},{y:.2f}) {{{v}}};")
 
 
-def _header(lines, title, sub, width):
-    lines.append(rf"\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) "
+def _header(lines, title, sub, width, bottom=-6.6):
+    lines.append(rf"\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) "
                  rf"{{{title}}};")
-    lines.append(rf"\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {{{sub}}};")
-    lines.append(rf"\path (-3.6,4.0) rectangle ({width:.2f},-7.6);")   # fixed canvas
+    del sub        # the rule is on the slide; a frame carries its title only
+    lines.append(rf"\path (-3.45,4.1) rectangle ({width:.2f},{bottom:.2f});")   # fixed canvas
 
 
 def frame_os(f, K, final=False):
     M, N = len(f.acc), len(f.acc[0])
     lines = [r"\begin{tikzpicture}"]
-    t_txt = "done: C stays in the array, then is read out" if final else f"step {f.t}"
+    t_txt = "done: C is in the array" if final else ("before step 0" if f.t < 0 else f"step {f.t}")
     _header(lines, rf"Output-stationary \quad {t_txt}",
             r"PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; "
-            r"PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$", N * PITCH + 1.0)
+            r"PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$", (N - 1) * PITCH + PE / 2 + 0.3)
     for i in range(M):
         for j in range(N):
             x, y = _pe_xy(i, j)
@@ -248,25 +248,21 @@ def frame_os(f, K, final=False):
             x, y = _pe_xy(i, 0)
             lines.append(rf"\draw[->, slate] ({x - PE / 2 - 0.45:.2f},{y:.2f}) -- "
                          rf"(p{i}0.west);")
-            _queue(lines, x - PE / 2 - 0.85, y, -0.72, 0, f.feed_a[i][:4], "opa", "wait")
-            lines.append(rf"\node[font=\small, text=slate, anchor=east] at "
-                         rf"({x - PE / 2 - 3.55:.2f},{y:.2f}) {{row {i} of $A$}};")
+            _queue(lines, x - PE / 2 - 0.85, y, -0.72, 0, f.feed_a[i][:3], "opa", "wait")
         for j in range(N):
             x, y = _pe_xy(0, j)
             lines.append(rf"\draw[->, amber] ({x:.2f},{y + PE / 2 + 0.4:.2f}) -- (p0{j}.north);")
             _queue(lines, x, y + PE / 2 + 0.72, 0, 0.5, f.feed_b[j][:2], "opb", "waitb")
     # legend
-    lx, ly = -3.6, -(M - 1) * PITCH - PE / 2 - 0.9
+    lx, ly = -3.4, -(M - 1) * PITCH - PE / 2 - 0.75
     lines.append(rf"\node[opa, anchor=west] at ({lx:.2f},{ly:.2f}) {{a}};")
-    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 0.7:.2f},{ly:.2f}) "
-                 r"{operand of $A$ in the PE};")
-    lines.append(rf"\node[opb, anchor=west] at ({lx + 4.4:.2f},{ly:.2f}) {{b}};")
-    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 5.1:.2f},{ly:.2f}) "
-                 r"{operand of $B$};")
+    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 0.65:.2f},{ly:.2f}) {{$A$}};")
+    lines.append(rf"\node[opb, anchor=west] at ({lx + 1.5:.2f},{ly:.2f}) {{b}};")
+    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 2.15:.2f},{ly:.2f}) {{$B$}};")
     lines.append(rf"\node[anchor=west, font=\small\bfseries, text=violet] at "
-                 rf"({lx + 7.6:.2f},{ly:.2f}) {{12}};")
-    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 8.1:.2f},{ly:.2f}) "
-                 r"{running sum $c_{ij}$};")
+                 rf"({lx + 3.0:.2f},{ly:.2f}) {{12}};")
+    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 3.5:.2f},{ly:.2f}) "
+                 r"{running $c_{ij}$};")
     lines.append(r"\end{tikzpicture}")
     return "\n".join(lines)
 
@@ -277,7 +273,7 @@ def frame_ws(f, M, preload=False):
     t_txt = "weights preloaded" if preload else f"step {f.t}"
     _header(lines, rf"Weight-stationary \quad {t_txt}",
             r"PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; "
-            r"$c_{ij}$ leaves column $j$ at step $i+2+j$", N * PITCH + 1.0)
+            r"$c_{ij}$ leaves column $j$ at step $i+2+j$", (N - 1) * PITCH + PE / 2 + 0.3, bottom=-7.75)
     for k in range(K):
         for j in range(N):
             x, y = _pe_xy(k, j)
@@ -304,12 +300,10 @@ def frame_ws(f, M, preload=False):
     for k in range(K):
         x, y = _pe_xy(k, 0)
         lines.append(rf"\draw[->, slate] ({x - PE / 2 - 0.45:.2f},{y:.2f}) -- (p{k}0.west);")
-        feed = [None] * 4 if preload and False else f.feed_a[k][:4]
+        feed = f.feed_a[k][:3]
         if preload:
-            feed = [int(A[s - k, k]) if 0 <= s - k < M else None for s in range(0, 4)]
+            feed = [int(A[s - k, k]) if 0 <= s - k < M else None for s in range(0, 3)]
         _queue(lines, x - PE / 2 - 0.85, y, -0.72, 0, feed, "opa", "wait")
-        lines.append(rf"\node[font=\small, text=slate, anchor=east] at "
-                     rf"({x - PE / 2 - 3.55:.2f},{y:.2f}) {{col {k} of $A$}};")
     # outputs that have left the array, under their column
     for j in range(N):
         x, y = _pe_xy(K - 1, j)
@@ -318,17 +312,15 @@ def frame_ws(f, M, preload=False):
             lines.append(rf"\node[font=\small, text=violet, anchor=north] at "
                          rf"({x:.2f},{y - PE / 2 - 0.4 - 0.48 * q:.2f}) "
                          rf"{{$c_{{{i}{j}}}={v}$}};")
-    lx, ly = -3.6, -(K - 1) * PITCH - PE / 2 - 2.35
+    lx, ly = -3.4, -(K - 1) * PITCH - PE / 2 - 2.35
     lines.append(rf"\node[opa, anchor=west] at ({lx:.2f},{ly:.2f}) {{a}};")
-    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 0.7:.2f},{ly:.2f}) "
-                 r"{operand of $A$};")
-    lines.append(rf"\node[opb, anchor=west] at ({lx + 3.4:.2f},{ly:.2f}) {{w}};")
-    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 4.1:.2f},{ly:.2f}) "
-                 r"{stationary weight $b_{kj}$};")
+    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 0.65:.2f},{ly:.2f}) {{$A$}};")
+    lines.append(rf"\node[opb, anchor=west] at ({lx + 1.5:.2f},{ly:.2f}) {{w}};")
+    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 2.15:.2f},{ly:.2f}) {{$b_{{kj}}$}};")
     lines.append(rf"\node[anchor=west, font=\small\bfseries, text=violet] at "
-                 rf"({lx + 8.0:.2f},{ly:.2f}) {{12}};")
-    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 8.5:.2f},{ly:.2f}) "
-                 r"{partial sum sent down};")
+                 rf"({lx + 3.1:.2f},{ly:.2f}) {{12}};")
+    lines.append(rf"\node[anchor=west, font=\small] at ({lx + 3.6:.2f},{ly:.2f}) "
+                 r"{sum sent down};")
     lines.append(r"\end{tikzpicture}")
     return "\n".join(lines)
 

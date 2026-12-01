@@ -31,9 +31,8 @@
 \begin{document}
 % fig: sys_os_start
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad step -1};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad before step 0};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {0};
 \node[font=\scriptsize, text=muted, anchor=north east] at (0.83,-0.54) {};
@@ -77,39 +76,32 @@
 \node[wait] at (-1.73,0.00) {1};
 \node[wait] at (-2.45,0.00) {2};
 \node[wait] at (-3.17,0.00) {3};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {row 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[wait] at (-2.45,-2.30) {4};
 \node[wait] at (-3.17,-2.30) {5};
-\node[wait] at (-3.89,-2.30) {6};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {row 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[wait] at (-3.17,-4.60) {7};
-\node[wait] at (-3.89,-4.60) {8};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {row 2 of $A$};
 \draw[->, amber] (0.00,1.27) -- (p00.north);
 \node[waitb] at (0.00,1.59) {1};
 \node[waitb] at (0.00,2.09) {0};
 \draw[->, amber] (2.30,1.27) -- (p01.north);
 \node[waitb] at (2.30,2.09) {0};
 \draw[->, amber] (4.60,1.27) -- (p02.north);
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_os_0
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad step 0};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad step 0};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[busy] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {1};
 \node[opa] at (-0.50,0.58) {1};
@@ -156,20 +148,14 @@
 \node[wait] at (-1.73,0.00) {2};
 \node[wait] at (-2.45,0.00) {3};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {row 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[wait] at (-1.73,-2.30) {4};
 \node[wait] at (-2.45,-2.30) {5};
 \node[wait] at (-3.17,-2.30) {6};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {row 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[wait] at (-2.45,-4.60) {7};
 \node[wait] at (-3.17,-4.60) {8};
-\node[wait] at (-3.89,-4.60) {9};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {row 2 of $A$};
 \draw[->, amber] (0.00,1.27) -- (p00.north);
 \node[waitb] at (0.00,1.59) {0};
 \node[waitb] at (0.00,2.09) {1};
@@ -178,19 +164,18 @@
 \node[waitb] at (2.30,2.09) {1};
 \draw[->, amber] (4.60,1.27) -- (p02.north);
 \node[waitb] at (4.60,2.09) {2};
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_os_1
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad step 1};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad step 1};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[busy] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {1};
 \node[opa] at (-0.50,0.58) {2};
@@ -243,20 +228,14 @@
 \node[wait] at (-1.73,0.00) {3};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {row 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[wait] at (-1.73,-2.30) {5};
 \node[wait] at (-2.45,-2.30) {6};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {row 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[wait] at (-1.73,-4.60) {7};
 \node[wait] at (-2.45,-4.60) {8};
 \node[wait] at (-3.17,-4.60) {9};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {row 2 of $A$};
 \draw[->, amber] (0.00,1.27) -- (p00.north);
 \node[waitb] at (0.00,1.59) {1};
 \draw[->, amber] (2.30,1.27) -- (p01.north);
@@ -265,19 +244,18 @@
 \draw[->, amber] (4.60,1.27) -- (p02.north);
 \node[waitb] at (4.60,1.59) {2};
 \node[waitb] at (4.60,2.09) {1};
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_os_2
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad step 2};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad step 2};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[busy] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {4};
 \node[opa] at (-0.50,0.58) {3};
@@ -339,39 +317,32 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {row 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[wait] at (-1.73,-2.30) {6};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {row 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[wait] at (-1.73,-4.60) {8};
 \node[wait] at (-2.45,-4.60) {9};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {row 2 of $A$};
 \draw[->, amber] (0.00,1.27) -- (p00.north);
 \draw[->, amber] (2.30,1.27) -- (p01.north);
 \node[waitb] at (2.30,1.59) {1};
 \draw[->, amber] (4.60,1.27) -- (p02.north);
 \node[waitb] at (4.60,1.59) {1};
 \node[waitb] at (4.60,2.09) {0};
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_os_3
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad step 3};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad step 3};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {4};
 \node[font=\scriptsize, text=muted, anchor=north east] at (0.83,-0.54) {};
@@ -436,37 +407,30 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {row 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {row 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[wait] at (-1.73,-4.60) {9};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {row 2 of $A$};
 \draw[->, amber] (0.00,1.27) -- (p00.north);
 \draw[->, amber] (2.30,1.27) -- (p01.north);
 \draw[->, amber] (4.60,1.27) -- (p02.north);
 \node[waitb] at (4.60,1.59) {0};
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_os_4
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad step 4};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad step 4};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {4};
 \node[font=\scriptsize, text=muted, anchor=north east] at (0.83,-0.54) {};
@@ -528,36 +492,29 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {row 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {row 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {row 2 of $A$};
 \draw[->, amber] (0.00,1.27) -- (p00.north);
 \draw[->, amber] (2.30,1.27) -- (p01.north);
 \draw[->, amber] (4.60,1.27) -- (p02.north);
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_os_5
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad step 5};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad step 5};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {4};
 \node[font=\scriptsize, text=muted, anchor=north east] at (0.83,-0.54) {};
@@ -610,36 +567,29 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {row 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {row 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {row 2 of $A$};
 \draw[->, amber] (0.00,1.27) -- (p00.north);
 \draw[->, amber] (2.30,1.27) -- (p01.north);
 \draw[->, amber] (4.60,1.27) -- (p02.north);
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_os_6
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad step 6};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad step 6};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {4};
 \node[font=\scriptsize, text=muted, anchor=north east] at (0.83,-0.54) {};
@@ -686,36 +636,29 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {row 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {row 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {row 2 of $A$};
 \draw[->, amber] (0.00,1.27) -- (p00.north);
 \draw[->, amber] (2.30,1.27) -- (p01.north);
 \draw[->, amber] (4.60,1.27) -- (p02.north);
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_os_done
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Output-stationary \quad done: C stays in the array, then is read out};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(i,j)$ keeps $c_{ij}$; $A$ moves right, $B$ moves down; PE $(i,j)$ adds $a_{ik}b_{kj}$ at step $k+i+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Output-stationary \quad done: C is in the array};
+\path (-3.45,4.1) rectangle (5.77,-6.60);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[font=\LARGE\bfseries, text=violet] at (0.00,-0.12) {4};
 \node[font=\scriptsize, text=muted, anchor=north east] at (0.83,-0.54) {};
@@ -755,19 +698,18 @@
 \draw[->, amber] (p10.south) -- (p20.north);
 \draw[->, amber] (p11.south) -- (p21.north);
 \draw[->, amber] (p12.south) -- (p22.north);
-\node[opa, anchor=west] at (-3.60,-6.38) {a};
-\node[anchor=west, font=\small] at (-2.90,-6.38) {operand of $A$ in the PE};
-\node[opb, anchor=west] at (0.80,-6.38) {b};
-\node[anchor=west, font=\small] at (1.50,-6.38) {operand of $B$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.00,-6.38) {12};
-\node[anchor=west, font=\small] at (4.50,-6.38) {running sum $c_{ij}$};
+\node[opa, anchor=west] at (-3.40,-6.22) {a};
+\node[anchor=west, font=\small] at (-2.75,-6.22) {$A$};
+\node[opb, anchor=west] at (-1.90,-6.22) {b};
+\node[anchor=west, font=\small] at (-1.25,-6.22) {$B$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.40,-6.22) {12};
+\node[anchor=west, font=\small] at (0.10,-6.22) {running $c_{ij}$};
 \end{tikzpicture}
 
 % fig: sys_ws_start
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Weight-stationary \quad weights preloaded};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; $c_{ij}$ leaves column $j$ at step $i+2+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Weight-stationary \quad weights preloaded};
+\path (-3.45,4.1) rectangle (5.77,-7.75);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[opb, minimum width=0.9cm, minimum height=0.55cm, font=\large\bfseries] at (0.30,0.38) {1};
 \node[idle] (p01) at (2.30,0.00) {};
@@ -805,33 +747,26 @@
 \node[wait] at (-1.73,0.00) {1};
 \node[wait] at (-2.45,0.00) {4};
 \node[wait] at (-3.17,0.00) {7};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {col 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[wait] at (-2.45,-2.30) {2};
 \node[wait] at (-3.17,-2.30) {5};
-\node[wait] at (-3.89,-2.30) {8};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {col 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[wait] at (-3.17,-4.60) {3};
-\node[wait] at (-3.89,-4.60) {6};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {col 2 of $A$};
-\node[opa, anchor=west] at (-3.60,-7.82) {a};
-\node[anchor=west, font=\small] at (-2.90,-7.82) {operand of $A$};
-\node[opb, anchor=west] at (-0.20,-7.82) {w};
-\node[anchor=west, font=\small] at (0.50,-7.82) {stationary weight $b_{kj}$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.40,-7.82) {12};
-\node[anchor=west, font=\small] at (4.90,-7.82) {partial sum sent down};
+\node[opa, anchor=west] at (-3.40,-7.82) {a};
+\node[anchor=west, font=\small] at (-2.75,-7.82) {$A$};
+\node[opb, anchor=west] at (-1.90,-7.82) {w};
+\node[anchor=west, font=\small] at (-1.25,-7.82) {$b_{kj}$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.30,-7.82) {12};
+\node[anchor=west, font=\small] at (0.20,-7.82) {sum sent down};
 \end{tikzpicture}
 
 % fig: sys_ws_0
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Weight-stationary \quad step 0};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; $c_{ij}$ leaves column $j$ at step $i+2+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Weight-stationary \quad step 0};
+\path (-3.45,4.1) rectangle (5.77,-7.75);
 \node[busy] (p00) at (0.00,0.00) {};
 \node[opb, minimum width=0.9cm, minimum height=0.55cm, font=\large\bfseries] at (0.30,0.38) {1};
 \node[opa] at (-0.50,0.38) {1};
@@ -872,33 +807,26 @@
 \node[wait] at (-1.73,0.00) {4};
 \node[wait] at (-2.45,0.00) {7};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {col 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[wait] at (-1.73,-2.30) {2};
 \node[wait] at (-2.45,-2.30) {5};
 \node[wait] at (-3.17,-2.30) {8};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {col 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[wait] at (-2.45,-4.60) {3};
 \node[wait] at (-3.17,-4.60) {6};
-\node[wait] at (-3.89,-4.60) {9};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {col 2 of $A$};
-\node[opa, anchor=west] at (-3.60,-7.82) {a};
-\node[anchor=west, font=\small] at (-2.90,-7.82) {operand of $A$};
-\node[opb, anchor=west] at (-0.20,-7.82) {w};
-\node[anchor=west, font=\small] at (0.50,-7.82) {stationary weight $b_{kj}$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.40,-7.82) {12};
-\node[anchor=west, font=\small] at (4.90,-7.82) {partial sum sent down};
+\node[opa, anchor=west] at (-3.40,-7.82) {a};
+\node[anchor=west, font=\small] at (-2.75,-7.82) {$A$};
+\node[opb, anchor=west] at (-1.90,-7.82) {w};
+\node[anchor=west, font=\small] at (-1.25,-7.82) {$b_{kj}$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.30,-7.82) {12};
+\node[anchor=west, font=\small] at (0.20,-7.82) {sum sent down};
 \end{tikzpicture}
 
 % fig: sys_ws_1
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Weight-stationary \quad step 1};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; $c_{ij}$ leaves column $j$ at step $i+2+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Weight-stationary \quad step 1};
+\path (-3.45,4.1) rectangle (5.77,-7.75);
 \node[busy] (p00) at (0.00,0.00) {};
 \node[opb, minimum width=0.9cm, minimum height=0.55cm, font=\large\bfseries] at (0.30,0.38) {1};
 \node[opa] at (-0.50,0.38) {4};
@@ -945,33 +873,26 @@
 \node[wait] at (-1.73,0.00) {7};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {col 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[wait] at (-1.73,-2.30) {5};
 \node[wait] at (-2.45,-2.30) {8};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {col 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[wait] at (-1.73,-4.60) {3};
 \node[wait] at (-2.45,-4.60) {6};
 \node[wait] at (-3.17,-4.60) {9};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {col 2 of $A$};
-\node[opa, anchor=west] at (-3.60,-7.82) {a};
-\node[anchor=west, font=\small] at (-2.90,-7.82) {operand of $A$};
-\node[opb, anchor=west] at (-0.20,-7.82) {w};
-\node[anchor=west, font=\small] at (0.50,-7.82) {stationary weight $b_{kj}$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.40,-7.82) {12};
-\node[anchor=west, font=\small] at (4.90,-7.82) {partial sum sent down};
+\node[opa, anchor=west] at (-3.40,-7.82) {a};
+\node[anchor=west, font=\small] at (-2.75,-7.82) {$A$};
+\node[opb, anchor=west] at (-1.90,-7.82) {w};
+\node[anchor=west, font=\small] at (-1.25,-7.82) {$b_{kj}$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.30,-7.82) {12};
+\node[anchor=west, font=\small] at (0.20,-7.82) {sum sent down};
 \end{tikzpicture}
 
 % fig: sys_ws_2
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Weight-stationary \quad step 2};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; $c_{ij}$ leaves column $j$ at step $i+2+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Weight-stationary \quad step 2};
+\path (-3.45,4.1) rectangle (5.77,-7.75);
 \node[busy] (p00) at (0.00,0.00) {};
 \node[opb, minimum width=0.9cm, minimum height=0.55cm, font=\large\bfseries] at (0.30,0.38) {1};
 \node[opa] at (-0.50,0.38) {7};
@@ -1027,34 +948,27 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {col 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[wait] at (-1.73,-2.30) {8};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {col 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[wait] at (-1.73,-4.60) {6};
 \node[wait] at (-2.45,-4.60) {9};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {col 2 of $A$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-5.88) {$c_{00}=4$};
-\node[opa, anchor=west] at (-3.60,-7.82) {a};
-\node[anchor=west, font=\small] at (-2.90,-7.82) {operand of $A$};
-\node[opb, anchor=west] at (-0.20,-7.82) {w};
-\node[anchor=west, font=\small] at (0.50,-7.82) {stationary weight $b_{kj}$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.40,-7.82) {12};
-\node[anchor=west, font=\small] at (4.90,-7.82) {partial sum sent down};
+\node[opa, anchor=west] at (-3.40,-7.82) {a};
+\node[anchor=west, font=\small] at (-2.75,-7.82) {$A$};
+\node[opb, anchor=west] at (-1.90,-7.82) {w};
+\node[anchor=west, font=\small] at (-1.25,-7.82) {$b_{kj}$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.30,-7.82) {12};
+\node[anchor=west, font=\small] at (0.20,-7.82) {sum sent down};
 \end{tikzpicture}
 
 % fig: sys_ws_3
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Weight-stationary \quad step 3};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; $c_{ij}$ leaves column $j$ at step $i+2+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Weight-stationary \quad step 3};
+\path (-3.45,4.1) rectangle (5.77,-7.75);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[opb, minimum width=0.9cm, minimum height=0.55cm, font=\large\bfseries] at (0.30,0.38) {1};
 \node[busy] (p01) at (2.30,0.00) {};
@@ -1113,36 +1027,29 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {col 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {col 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[wait] at (-1.73,-4.60) {9};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {col 2 of $A$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-5.88) {$c_{00}=4$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-6.36) {$c_{10}=10$};
 \node[font=\small, text=violet, anchor=north] at (2.30,-5.88) {$c_{01}=5$};
-\node[opa, anchor=west] at (-3.60,-7.82) {a};
-\node[anchor=west, font=\small] at (-2.90,-7.82) {operand of $A$};
-\node[opb, anchor=west] at (-0.20,-7.82) {w};
-\node[anchor=west, font=\small] at (0.50,-7.82) {stationary weight $b_{kj}$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.40,-7.82) {12};
-\node[anchor=west, font=\small] at (4.90,-7.82) {partial sum sent down};
+\node[opa, anchor=west] at (-3.40,-7.82) {a};
+\node[anchor=west, font=\small] at (-2.75,-7.82) {$A$};
+\node[opb, anchor=west] at (-1.90,-7.82) {w};
+\node[anchor=west, font=\small] at (-1.25,-7.82) {$b_{kj}$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.30,-7.82) {12};
+\node[anchor=west, font=\small] at (0.20,-7.82) {sum sent down};
 \end{tikzpicture}
 
 % fig: sys_ws_4
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Weight-stationary \quad step 4};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; $c_{ij}$ leaves column $j$ at step $i+2+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Weight-stationary \quad step 4};
+\path (-3.45,4.1) rectangle (5.77,-7.75);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[opb, minimum width=0.9cm, minimum height=0.55cm, font=\large\bfseries] at (0.30,0.38) {1};
 \node[idle] (p01) at (2.30,0.00) {};
@@ -1198,39 +1105,32 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {col 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {col 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {col 2 of $A$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-5.88) {$c_{00}=4$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-6.36) {$c_{10}=10$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-6.83) {$c_{20}=16$};
 \node[font=\small, text=violet, anchor=north] at (2.30,-5.88) {$c_{01}=5$};
 \node[font=\small, text=violet, anchor=north] at (2.30,-6.36) {$c_{11}=11$};
 \node[font=\small, text=violet, anchor=north] at (4.60,-5.88) {$c_{02}=4$};
-\node[opa, anchor=west] at (-3.60,-7.82) {a};
-\node[anchor=west, font=\small] at (-2.90,-7.82) {operand of $A$};
-\node[opb, anchor=west] at (-0.20,-7.82) {w};
-\node[anchor=west, font=\small] at (0.50,-7.82) {stationary weight $b_{kj}$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.40,-7.82) {12};
-\node[anchor=west, font=\small] at (4.90,-7.82) {partial sum sent down};
+\node[opa, anchor=west] at (-3.40,-7.82) {a};
+\node[anchor=west, font=\small] at (-2.75,-7.82) {$A$};
+\node[opb, anchor=west] at (-1.90,-7.82) {w};
+\node[anchor=west, font=\small] at (-1.25,-7.82) {$b_{kj}$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.30,-7.82) {12};
+\node[anchor=west, font=\small] at (0.20,-7.82) {sum sent down};
 \end{tikzpicture}
 
 % fig: sys_ws_5
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Weight-stationary \quad step 5};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; $c_{ij}$ leaves column $j$ at step $i+2+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Weight-stationary \quad step 5};
+\path (-3.45,4.1) rectangle (5.77,-7.75);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[opb, minimum width=0.9cm, minimum height=0.55cm, font=\large\bfseries] at (0.30,0.38) {1};
 \node[idle] (p01) at (2.30,0.00) {};
@@ -1277,20 +1177,14 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {col 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {col 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {col 2 of $A$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-5.88) {$c_{00}=4$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-6.36) {$c_{10}=10$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-6.83) {$c_{20}=16$};
@@ -1299,19 +1193,18 @@
 \node[font=\small, text=violet, anchor=north] at (2.30,-6.83) {$c_{21}=17$};
 \node[font=\small, text=violet, anchor=north] at (4.60,-5.88) {$c_{02}=4$};
 \node[font=\small, text=violet, anchor=north] at (4.60,-6.36) {$c_{12}=13$};
-\node[opa, anchor=west] at (-3.60,-7.82) {a};
-\node[anchor=west, font=\small] at (-2.90,-7.82) {operand of $A$};
-\node[opb, anchor=west] at (-0.20,-7.82) {w};
-\node[anchor=west, font=\small] at (0.50,-7.82) {stationary weight $b_{kj}$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.40,-7.82) {12};
-\node[anchor=west, font=\small] at (4.90,-7.82) {partial sum sent down};
+\node[opa, anchor=west] at (-3.40,-7.82) {a};
+\node[anchor=west, font=\small] at (-2.75,-7.82) {$A$};
+\node[opb, anchor=west] at (-1.90,-7.82) {w};
+\node[anchor=west, font=\small] at (-1.25,-7.82) {$b_{kj}$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.30,-7.82) {12};
+\node[anchor=west, font=\small] at (0.20,-7.82) {sum sent down};
 \end{tikzpicture}
 
 % fig: sys_ws_6
 \begin{tikzpicture}
-\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.6,3.55) {Weight-stationary \quad step 6};
-\node[anchor=west, font=\small, text=muted] at (-3.6,3.0) {PE $(k,j)$ keeps $b_{kj}$; $A$ moves right, partial sums move down; $c_{ij}$ leaves column $j$ at step $i+2+j$};
-\path (-3.6,4.0) rectangle (7.90,-7.6);
+\node[anchor=west, font=\Large\bfseries, text=violet] at (-3.45,3.55) {Weight-stationary \quad step 6};
+\path (-3.45,4.1) rectangle (5.77,-7.75);
 \node[idle] (p00) at (0.00,0.00) {};
 \node[opb, minimum width=0.9cm, minimum height=0.55cm, font=\large\bfseries] at (0.30,0.38) {1};
 \node[idle] (p01) at (2.30,0.00) {};
@@ -1352,20 +1245,14 @@
 \node[gap] at (-1.73,0.00) {$\cdot$};
 \node[gap] at (-2.45,0.00) {$\cdot$};
 \node[gap] at (-3.17,0.00) {$\cdot$};
-\node[gap] at (-3.89,0.00) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,0.00) {col 0 of $A$};
 \draw[->, slate] (-1.32,-2.30) -- (p10.west);
 \node[gap] at (-1.73,-2.30) {$\cdot$};
 \node[gap] at (-2.45,-2.30) {$\cdot$};
 \node[gap] at (-3.17,-2.30) {$\cdot$};
-\node[gap] at (-3.89,-2.30) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-2.30) {col 1 of $A$};
 \draw[->, slate] (-1.32,-4.60) -- (p20.west);
 \node[gap] at (-1.73,-4.60) {$\cdot$};
 \node[gap] at (-2.45,-4.60) {$\cdot$};
 \node[gap] at (-3.17,-4.60) {$\cdot$};
-\node[gap] at (-3.89,-4.60) {$\cdot$};
-\node[font=\small, text=slate, anchor=east] at (-4.42,-4.60) {col 2 of $A$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-5.88) {$c_{00}=4$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-6.36) {$c_{10}=10$};
 \node[font=\small, text=violet, anchor=north] at (0.00,-6.83) {$c_{20}=16$};
@@ -1375,11 +1262,11 @@
 \node[font=\small, text=violet, anchor=north] at (4.60,-5.88) {$c_{02}=4$};
 \node[font=\small, text=violet, anchor=north] at (4.60,-6.36) {$c_{12}=13$};
 \node[font=\small, text=violet, anchor=north] at (4.60,-6.83) {$c_{22}=22$};
-\node[opa, anchor=west] at (-3.60,-7.82) {a};
-\node[anchor=west, font=\small] at (-2.90,-7.82) {operand of $A$};
-\node[opb, anchor=west] at (-0.20,-7.82) {w};
-\node[anchor=west, font=\small] at (0.50,-7.82) {stationary weight $b_{kj}$};
-\node[anchor=west, font=\small\bfseries, text=violet] at (4.40,-7.82) {12};
-\node[anchor=west, font=\small] at (4.90,-7.82) {partial sum sent down};
+\node[opa, anchor=west] at (-3.40,-7.82) {a};
+\node[anchor=west, font=\small] at (-2.75,-7.82) {$A$};
+\node[opb, anchor=west] at (-1.90,-7.82) {w};
+\node[anchor=west, font=\small] at (-1.25,-7.82) {$b_{kj}$};
+\node[anchor=west, font=\small\bfseries, text=violet] at (-0.30,-7.82) {12};
+\node[anchor=west, font=\small] at (0.20,-7.82) {sum sent down};
 \end{tikzpicture}
 \end{document}
