@@ -1,0 +1,172 @@
+{
+ "source": {
+  "repo": "sdrangan/waveflow",
+  "commit": "3047ddf",
+  "files": "examples/systolic/{measured,resources,fed_impl,engine_scale,aoa_points}.json",
+  "tool": "Vitis HLS / Vivado / xsim 2025.1, xczu48dr-ffvg1517-2-e, 4 ns"
+ },
+ "centre": {
+  "Mmax": 8,
+  "Kmax": 8,
+  "Nmax": 32,
+  "R": 4,
+  "C": 8,
+  "L": 4,
+  "m": 8,
+  "k": 8,
+  "n": 32
+ },
+ "engine": {
+  "64": {
+   "interval": 171,
+   "short": 141,
+   "res": {
+    "bram": 32,
+    "dsp": 154,
+    "ff": 36354,
+    "lut": 31718,
+    "est_clock_ns": 2.92
+   }
+  },
+  "128": {
+   "interval": 94,
+   "short": 94,
+   "res": {
+    "bram": 36,
+    "dsp": 154,
+    "ff": 36481,
+    "lut": 31629,
+    "est_clock_ns": 2.92
+   }
+  }
+ },
+ "half64": 171,
+ "mem": {
+  "64": {
+   "done": 5813,
+   "res": {
+    "bram": 36,
+    "dsp": 157,
+    "ff": 41763,
+    "lut": 37594,
+    "est_clock_ns": 3.352
+   }
+  },
+  "128": {
+   "done": 3033,
+   "res": {
+    "bram": 44,
+    "dsp": 157,
+    "ff": 43776,
+    "lut": 37852,
+    "est_clock_ns": 3.352
+   }
+  }
+ },
+ "sweep": [
+  {
+   "name": "small",
+   "R": 2,
+   "C": 4,
+   "pes": 8,
+   "bram": 15,
+   "dsp": 59,
+   "ff": 12534,
+   "lut": 14317,
+   "est_clock_ns": 2.92
+  },
+  {
+   "name": "r2",
+   "R": 2,
+   "C": 8,
+   "pes": 16,
+   "bram": 23,
+   "dsp": 91,
+   "ff": 23390,
+   "lut": 20709,
+   "est_clock_ns": 2.92
+  },
+  {
+   "name": "c4",
+   "R": 4,
+   "C": 4,
+   "pes": 16,
+   "bram": 18,
+   "dsp": 91,
+   "ff": 19391,
+   "lut": 19506,
+   "est_clock_ns": 2.92
+  },
+  {
+   "name": "centre",
+   "R": 4,
+   "C": 8,
+   "pes": 32,
+   "bram": 32,
+   "dsp": 154,
+   "ff": 36354,
+   "lut": 31718,
+   "est_clock_ns": 2.92
+  },
+  {
+   "name": "r8",
+   "R": 8,
+   "C": 8,
+   "pes": 64,
+   "bram": 42,
+   "dsp": 281,
+   "ff": 56090,
+   "lut": 48885,
+   "est_clock_ns": 2.92
+  },
+  {
+   "name": "c16",
+   "R": 4,
+   "C": 16,
+   "pes": 64,
+   "bram": 48,
+   "dsp": 281,
+   "ff": 63187,
+   "lut": 51048,
+   "est_clock_ns": 2.92
+  },
+  {
+   "name": "big",
+   "R": 8,
+   "C": 16,
+   "pes": 128,
+   "bram": 62,
+   "dsp": 537,
+   "ff": 110203,
+   "lut": 94068,
+   "est_clock_ns": 2.92
+  }
+ ],
+ "r16_fed": {
+  "csynth": {
+   "bram": 329,
+   "dsp": 1044,
+   "ff": 218410,
+   "lut": 174264,
+   "est_clock_ns": 2.92
+  },
+  "impl": {
+   "lut": 85894,
+   "ff": 149117,
+   "dsp": 1043,
+   "bram": 266,
+   "wns_ns": -0.847
+  }
+ },
+ "r16_no_store": {
+  "wns_ns": 0.096,
+  "lut": 76988,
+  "ff": 93462
+ },
+ "r16_all_wns": -0.589,
+ "search": {
+  "built_128": "5,160",
+  "fed_512": 612,
+  "fed_pysim": 1696.000000000001
+ }
+}
