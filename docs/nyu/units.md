@@ -74,6 +74,15 @@ machine and submitted to Gradescope. Units 10 and 11 are still being revised.
     and [three tasks with memory behind them](../demos/scatter/pipe.md)
   * Demo (reference):  [Histogram, overlapped](../demos/histogram/pipeline.md), the unit 9
     histogram with consecutive jobs overlapping, one descriptor per job
-* Unit 11:  Systolic Arrays (from Spring 2026, to be revised)
-  * Lecture:  [[PDF]](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/array.pdf) [[pptx]](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/array.pptx)
+* Unit 11:  Arrays and Matrix Multiplication
+  * Lecture:  [[PDF]](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/arrays.pdf) [[pptx]](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/arrays.pptx)
+  * The cost of a matrix product and its arithmetic intensity; broadcast, fanout and the delay
+    line; systolic arrays, stepped cycle by cycle in both dataflows (weight-stationary, as in
+    Google's TPU, and output-stationary, as in Waveflow); the TPU v1 case study and its roofline;
+    Waveflow's systolic engine against its compute, input and output bounds, and why a 16 × 16
+    array misses timing; tiling, and load, compute and store over tiles
+  * [Animations](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/figs) of the
+    3 × 3 example: `sys_ws.gif` and `sys_os.gif`
+  * Demo:  [Systolic](../demos/systolic/), the engine in pysim against its three bounds
+  * Demo (reference):  [Scatter](../demos/scatter/), unit 10's load, compute and store tasks
 * [Design project](../projects/)

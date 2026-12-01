@@ -269,7 +269,6 @@ def s_cost(ids):
                            "work grows as n³, the data as n²", sz=15)]),
             band(ids, "Matrix multiply is the operation where parallel hardware can pay: it "
                       "reuses its data.", y=5.55, sz=16),
-            homework(ids, "Matrix linear sum"),
             sldnum_ph(ids)]
 
 
