@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Arrays and Matrix Multiplication Questions</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        h2 {
+            color: #333;
+            border-bottom: 2px solid #007acc;
+            padding-bottom: 5px;
+        }
+        .question {
+            margin-bottom: 40px;
+        }
+        pre code {
+            background-color: #f7f7f7;
+            padding: 10px;
+            border-radius: 4px;
+            font-family: Consolas, "Courier New", monospace;
+            font-size: 0.95em;
+            display: block;
+        }
+    </style>
+    <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [["\\(", "\\)"]],
+        displayMath: [["\\[", "\\]"]]
+      }
+    };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+    <h1>Arrays and Matrix Multiplication Questions</h1>
+    <div class="question">
+        <h2>Question 1. Array addressing</h2>
+        <p>A matrix \(x[i][j]\) is stored in row-major order in memory. The matrix has 8 rows and 4 columns, and each element is a 32-bit word. </p>
+        <ol type="a">
+            <li>What is the total number of bytes of the matrix?</li>
+            <li>The memory is byte-addressable and element \(x[0][0]\) is at address <code>0x10</code>.  What is the address in hex \(x[3][2]\)? </li> 
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 2. Multiplication complexity</h2>
+        <p>A hardware module must compute the matrix product \(C=AB\), where \(A\) is an \(1024 \times 16\) matrix and \(B\) is a \(16 \times 8\) matrix. Each element is a 32-bit word.  Suppose:</p>
+        <ul>
+            <li>The matrices are stored in a common shared memory with a 64-bit data bitwidth with one read / write per cycle.</li>
+            <li>The memory is half-duplex meaning reads and writes cannot occur simultaneously.</li>
+            <li>The hardware module has \(N\) parallel multiplers, each can compute one multiplication per cycle.</li>
+        </ul>
+        Under these assumptions, answer the following questions:
+        <ol type="a">
+            <li>How many cycles are required to read all elements of matrix \(A\) and \(B\)?</li>
+            <li>How many cycles are required to write all elements of matrix \(C\)?</li>
+            <li>How many cycles are required to perform all multiplications for the matrix product \(C=AB\) as a function of \(N\)?</li> 
+            <li>For what values of \(N\) is the multiplication step the bottleneck in the computation, meaning it takes more cycles than the memory read and write steps combined?</li>
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 3. Fanout</h2>
+        <p>Consider a simple Vitis loop:</p>
+        <pre><code>
+        for (int i = 0; i &lt; N; i++) {
+        #pragma HLS PIPELINE II=1
+            for (int j=0; j &lt; M; j++) {
+        #pragma HLS UNROLL
+                y[i][j] = f(x[i][j], b);
+            }
+        }
+        </code></pre>
+        <p>Here, the parameter <code>b</code> is shared among all instances of the function <code>f</code>.</p>
+
+        <ol type="a">
+            <li>What is the fanout of the input signal <code>b</code> in this design as a function of \(M\)?</li>
+            <li>Suppose that to reduce the fanout, replaces <code>b</code> with a vector of copies of <code>b</code>:
+            <pre><code>
+            bcopy[0] = b;
+            for (int j = 1; j &lt; M; j++) {
+            #pragma HLS PIPELINE II=1
+                bcopy[j] = bcopy[j-1];
+            }
+            </code></pre>
+            and then replaces <code>b</code> with <code>bcopy[j]</code> in the original loop.
+            How many additional registers are required to implement this copy?
+            </li>
+            <li>What is the fanout of <code>b</code> and each <code>bcopy[j]</code> in this design?</li>
+            <li>Using the copy approach, what is the total number of cycles required to compute all values of <code>y</code> as a function of \(N\) and \(M\)?</li>
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 4. Delay Line</h2>
+        <p>Suppose you want to compute <code>Y[i,j] = B[i] X[i,j]</code>.  To avoid the broadcast of <code>B[i]</code> to all multiplier units, you create a delay line:</p>
+        <pre><code>
+        for (int t=0; t&lt;T; t++) {
+        #pragma HLS PIPELINE II=1
+            for (j=M-1; j&gt;0; j--) {
+        #pragma HLS unroll
+                Bdly[j] = Bdly[j-1];
+            }
+            Bdly[0] = B[t];
+            ...  
+        }
+        </code></pre>
+        <p>where <code>Bdly</code> is initialized to <code>0</code>.</p>
+        
+        <ol type="a">
+            <li>Suppose that \(M=3\) and the first \(N=4\) values of <code>B[i]</code> are:
+            \[
+                B = [1, 4, 5, 7, \ldots]
+            \]
+            What are the values of <code>Bdly</code> at the end of the iterations \(t=0,1,2\)?</li>
+            <li>In general, at the end of iteration \(t\), write <code>Bdly[j]</code> in terms of the input sequence <code>B[i]</code>.</li>
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 5. 2x3 Systolic Array</h2>
+        <p>A 2D systolic array of \(2 \times 3\) processing elements (PEs) computes \(Y = XW\) with</p>
+        \[
+            X = \begin{bmatrix}1 & 2 \\ 3 & 4 \\ 5 & 6 \end{bmatrix}, \quad
+            W = \begin{bmatrix}2 & -3 & 1 \\ 0 & -1 & 2 \end{bmatrix}.
+        \]
+        <p><b>Weight-stationary.</b>  PE \((k, j)\), with \(k \in \{0, 1\}\) and \(j \in \{0, 1, 2\}\), holds the weight \(W[k][j]\).  Column \(k\) of \(X\) enters row \(k\) of the array, skewed so that PE \((k, j)\) sees, at iteration \(t = 0, 1, \ldots\),</p>
+        <pre><code>Xdly[k][j](t) = X[t-k-j][k]   if 0 &lt;= t-k-j &lt; 3,   else 0.
+</code></pre>
+        <p>The partial sums move down the array:</p>
+        <pre><code>S[0][j](t) = Xdly[0][j](t) * W[0][j]
+S[1][j](t) = Xdly[1][j](t) * W[1][j] + S[0][j](t-1)
+</code></pre>
+        <ol type="a">
+            <li>Find \(Xdly[k][j](t)\) for all \(k, j\) at \(t = 0, 1, 2, 3\).</li>
+            <li>Find \(S[1][j](t)\) for \(j = 0, 1, 2\) at \(t = 0, 1, 2, 3\).</li>
+            <li>Compute \(Y = XW\).  At which iteration does \(Y[i][j]\) appear in \(S[1][j]\), as a function of \(i\) and \(j\)?  Which elements of \(Y\) have appeared by the end of \(t = 3\)?</li>
+            <li><b>Output-stationary.</b>  The same \(2 \times 3\) array now computes the first two rows of \(Y\): PE \((i, j)\) holds \(Y[i][j]\), row \(i\) of \(X\) enters from the left \(i\) iterations late and column \(j\) of \(W\) from the top \(j\) iterations late, so PE \((i, j)\) adds \(X[i][k]\,W[k][j]\) at iteration \(k + i + j\).  At which iterations does PE \((1, 2)\) do its multiply-accumulates, and when is \(Y[1][2]\) complete?  What must the array do to produce row 2 of \(Y\), and what does it send again that the weight-stationary array did not?</li>
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 6. Three bounds</h2>
+        <p>An output-stationary systolic engine has \(R \times C = 8 \times 8\) PEs and drains \(L = 8\) results a step.  It computes products \(C = AB\) with \(A\) of size \(m \times k\) and \(B\) of size \(k \times n\).  Operands arrive on one input stream and results leave on one output stream, each one word a cycle, with \(LW\) values in a word.  As in the unit, a product takes at least the largest of:</p>
+        <ul>
+            <li>compute: \(T \cdot P\) cycles, with \(T = (m/R)(n/C)\) tiles and \(P = \max(k, RC/L, L)\) steps a tile;</li>
+            <li>input: \(k(m+n)/LW\) cycles;</li>
+            <li>output: \(mn/LW\) cycles.</li>
+        </ul>
+        <p>Consider the product \(m = 16\), \(k = 32\), \(n = 64\).</p>
+        <ol type="a">
+            <li>Find \(T\) and \(P\).</li>
+            <li>With 64-bit words (\(LW = 2\)), find the three bounds.  Which binds?</li>
+            <li>With 256-bit words (\(LW = 8\)), find the three bounds.  Which binds?</li>
+            <li>Using the condition \(mn/(m+n) \geq RC/LW\), find the smallest \(LW\) that makes this product compute-bound.  With 128-bit words (\(LW = 4\)) and \(m = 16\), can any \(n\) make it compute-bound?</li>
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 7. Tile traffic</h2>
+        <p>A \(32 \times 32\) systolic array does 1024 multiply-accumulates (MACs) a cycle.  It computes \(C = AB\), with \(A\) of size \(512 \times 256\) and \(B\) of size \(256 \times 512\), in square output tiles of \(T \times T\), output-stationary: each tile runs over all of \(K = 256\), its sums kept on chip, and is written once.  Memory moves 16 values a cycle, shared by reads and writes.</p>
+        <ol type="a">
+            <li>For \(T = 64\): how many times is \(A\) read in full?  \(B\)?  How many values move in all (reads of \(A\) and \(B\), writes of \(C\))?  What is the arithmetic intensity, in MACs per value moved?</li>
+            <li>The same for \(T = 128\).</li>
+            <li>The array's ridge point is its MACs a cycle over the memory's values a cycle.  Which of \(T = 64, 128, 256\) are compute-bound?  Estimate the time for \(T = 128\) as the larger of the compute time and the memory time.</li>
+            <li>For \(T = 256\), how many values must be on chip at once for one tile's operands (\(A\)'s row of tiles and \(B\)'s column), without double-buffering?</li>
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 8. Load-compute-store timeline</h2>
+        <p>A tiled matrix product runs 12 tiles.  For each tile, a <b>read</b> task loads the tile's operands in 240 cycles (one read port), a <b>compute</b> task runs the array in 320 cycles, and a <b>write</b> task stores the tile of \(C\) in 80 cycles (one write port).  The compute starts only when a tile's operands are all loaded; the write starts when its compute is done.</p>
+        <ol type="a">
+            <li>With one task doing read, compute and write in turn, how many cycles do the 12 tiles take?</li>
+            <li>With three concurrent tasks joined by double buffers (two buffers between read and compute, two between compute and write), draw the timeline of the first three tiles, one row per task.  How many cycles do the 12 tiles take?</li>
+            <li>In (b), what fraction of the time is the read port busy?</li>
+            <li>An array twice as large halves the compute time, to 160 cycles.  How long do the 12 tiles take now, overlapped?  What speed-up did doubling the array buy, and what now sets the pace?</li>
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 9. TPU roofline</h2>
+        <p>Google's first TPU (Jouppi et al., "In-Datacenter Performance Analysis of a Tensor Processing Unit," ISCA 2017) has a \(256 \times 256\) array of 8-bit MACs at 700 MHz, and reads its weights from DDR3 memory at 34 GB/s.  Its roofline measures operational intensity in MACs per byte of weights read; its performance counts two operations (a multiply and an add) per MAC.  The paper reports, for two of its applications:</p>
+        <table border="1" cellpadding="4">
+            <tr><th>Application</th><th>MACs per weight byte</th><th>Measured TOPS</th></tr>
+            <tr><td>LSTM0</td><td>64</td><td>3.7</td></tr>
+            <tr><td>CNN0</td><td>2888</td><td>86</td></tr>
+        </table>
+        <ol type="a">
+            <li>Find the TPU's peak in TOPS and its ridge point in MACs per byte.</li>
+            <li>Find the roofline bound for LSTM0 and for CNN0.  Which is memory-bound?  What fraction of its bound does each reach?</li>
+            <li>Suppose the array were \(128 \times 128\) at the same clock and memory.  What are its peak and its ridge point?  What would LSTM0's bound be?</li>
+            <li>For a fully connected layer, the MACs per weight byte equal the batch size.  How large a batch would such a layer need to be compute-bound on the original TPU?  Why might an inference service not run such batches?</li>
+        </ol>
+    </div>
+</body>
+</html>
