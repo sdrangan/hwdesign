@@ -43,8 +43,11 @@ blocks-or-streams practice still raises the read-modify-write).
    channels); the scatter's load-compute pair is parallel channels, safe only
    because a block holds a whole job (x as a FIFO deadlocks unless the job goes
    first); starvation (token counts, the refused job); a checklist; practice
-   "Finding deadlocks" (chain, diamond, header after data, credits K = 0 / 4),
-   homework Q10; a unit summary slide.
+   "A host and a server" (slides 76-78: a host that sends every command
+   before reading any response, walked through for njobs = 3 and 8; deadlock
+   for njobs > depth(cmd) + depth(resp) + 1), homework Q10; a unit summary
+   slide. The earlier four-case practice, "Finding deadlocks", stays in the
+   homework only, as Q11.
 
 Unit 9 makes promises this deck has to keep:
 - two buffers (slide 20, "Block 2 holds A while it receives B");

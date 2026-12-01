@@ -2377,68 +2377,96 @@ def s_checklist(ids):
             sldnum_ph(ids)]
 
 
-DLQ = "Finding deadlocks"
+# The practice: a host that sends every command before reading any response, walked through.
+HSQ = "A host and a server"
+
+HS_SRC = """
+void host(hls::stream<int>& cmd, hls::stream<int>& resp, int njobs) {
+    int sum = 0;
+    for (int k = 0; k < njobs; k++)
+        cmd.write(k);                  // send every command first
+    for (int k = 0; k < njobs; k++)
+        sum += resp.read();            // then collect the responses
+}
+
+void server(hls::stream<int>& cmd, hls::stream<int>& resp) {
+    int k = cmd.read();                // free-running: once per command
+    resp.write(k * k);
+}
+
+// cmd and resp: FIFOs of depth 2"""
+
+ROLE_HS = {"cmd": TEAL, "resp": VIOLET}
 
 
-def _case(ids, x, y, tag, kind):
-    """One practice case: its graph, drawn small."""
-    out = [label(ids, x, y, 0.5, 0.3, f"**{tag}**", sz=14, color=VIOLET)]
-    if kind == "chain":
-        for k, n in enumerate("ABC"):
-            out.append(_node(ids, x + 0.6 + k * 1.3, y + 0.35, n, w=0.7, h=0.42))
-            if k < 2:
-                out.append(arrow(ids, x + 1.3 + k * 1.3, y + 0.56, x + 1.9 + k * 1.3, y + 0.56,
-                                 TEAL, lw=1.5))
-    elif kind == "diamond":
-        out += _mini(ids, x + 0.5, y + 0.15, "reconverge")
-    elif kind == "header":
-        out += _mini(ids, x + 0.3, y + 0.1, "parallel")
-    else:
-        out += _mini(ids, x + 0.3, y + 0.1, "feedback")
-    return out
-
-
-def s_dl_practice(ids):
-    return [title_ph(ids, "Finding Deadlocks"), pill(ids, "PRACTICE"),
-            label(ids, L, 1.65, W, 0.4, "Every FIFO has depth 2 unless stated; every task loops "
-                  "forever over jobs of n = 100.  Draw the undirected graph: is there a cycle?  "
-                  "Can it deadlock?", sz=13, color=TEXT),
-            *_case(ids, L, 2.2, "(a)", "chain"),
-            textbox(ids, L + 0.6, 3.05, 5.2, 0.7, [para(
-                "Each task reads a word, writes f(word)", sz=12, color=TEXT)]),
-            *_case(ids, 6.75, 2.2, "(b)", "diamond"),
-            textbox(ids, 7.35, 3.75, 5.2, 0.7, [para(
-                "A sends each x to B and C; B and C each write one word per word; D reads one "
-                "from each", sz=12, color=TEXT)]),
-            *_case(ids, L, 4.25, "(c)", "header"),
-            textbox(ids, L + 0.6, 5.4, 5.4, 0.8, [para(
-                "A writes n data words, then a header holding n.  B reads the header, then n "
-                "words", sz=12, color=TEXT)]),
-            *_case(ids, 6.75, 4.25, "(d)", "feedback"),
-            textbox(ids, 7.35, 5.4, 5.2, 0.8, [para(
-                "P sends a word only when it holds a credit; C returns one credit per word "
-                "read.  P starts with K = 0, or K = 4", sz=12, color=TEXT)]),
-            homework(ids, DLQ),
+def s_hs_practice(ids):
+    return [title_ph(ids, "A Host and a Server"), pill(ids, "PRACTICE"),
+            colour_code(ids, L, 1.7, 6.9, HS_SRC, sz=10.5, role=ROLE_HS),
+            textbox(ids, 7.95, 1.75, 4.6, 4.3, [
+                para("A read blocks while its FIFO is empty; a write, while it is full.",
+                     sz=13, color=TEXT, spcAft=4),
+                part("(a)", "Draw the undirected graph.  Is there a cycle?", 14, spcBef=0),
+                part("(b)", "Walk through njobs = 3: what each task does, and what is in each "
+                            "FIFO, until both finish", 14, spcBef=5),
+                part("(c)", "Walk through njobs = 8.  Where does each task stop, and what is it "
+                            "waiting for?", 14, spcBef=5),
+                part("(d)", "For which njobs does it deadlock, in terms of the two depths?", 14,
+                     spcBef=5),
+                part("(e)", "Fix it: once in the host, once in the FIFOs.  Which works for any "
+                            "njobs?", 14, spcBef=5)]),
+            homework(ids, HSQ),
             sldnum_ph(ids)]
 
 
-def s_dl_solution(ids):
-    rows = [["", "Cycle?", "Deadlock?", "Why"],
-            ["(a) chain", "no", "!!no!!", "No cycle, no capacity deadlock, at any depth"],
-            ["(b) split and rejoin", "yes", "!!no!!", "Each path passes one word per word: "
-                                                       "neither holds anything back"],
-            ["(c) header after data", "yes: two channels", "^^yes^^",
-             "A blocks after 2 words; B waits for the header.  Send it first"],
-            ["(d) credits", "yes: feedback", "K = 0: ^^yes^^; K = 4: !!no!!",
-             "K = 0: P waits forever.  K = 4: every word returns its credit"]]
-    return [title_ph(ids, "Finding Deadlocks"), pill(ids, "SOLUTION"),
-            table(ids, L, 1.75, [2.4, 2.0, 1.6, 5.8], rows, rowh=0.55, sz=13),
-            errcard(ids, L, 4.65, 5.6, 1.0, "Common error", [
-                "\"(b) has a cycle, so it deadlocks.\"  A cycle is only where to look."], sz=13),
-            card(ids, 6.65, 4.65, 5.9, 1.0, [
-                para("**(c) is the scatter's job FIFO**", sz=14, color=TEXT, spcAft=3),
-                para("with x as a FIFO: the header must go first, or the data path must hold "
-                     "a whole job.", sz=13, color=TEXT)]),
+def s_hs_walk(ids):
+    b = [["Step", "host", "cmd", "server", "resp"],
+         ["1", "sends c0, c1", "c0 c1", "", ""],
+         ["2", "sends c2", "c2", "answers c0, c1", "r0 r1"],
+         ["3", "done sending", "", "reads c2; ^^blocked^^", "r0 r1"],
+         ["4", "reads r0", "", "writes r2", "r1 r2"],
+         ["5", "reads r1, r2: !!done!!", "", "waits for a command", ""]]
+    c = [["Step", "host", "cmd", "server", "resp"],
+         ["1–2", "sends c0, c1, c2", "", "answers c0, c1", "r0 r1"],
+         ["3", "", "", "reads c2; ^^blocked^^", "r0 r1"],
+         ["4", "sends c3, c4", "c3 c4", "^^blocked^^", "r0 r1"],
+         ["5", "^^blocked^^ on c5", "c3 c4", "^^blocked^^", "r0 r1"]]
+    cw = [0.55, 1.85, 0.7, 1.75, 0.65]
+    return [title_ph(ids, "A Host and a Server"), pill(ids, "SOLUTION"),
+            label(ids, L, 1.65, 6.3, 0.35, "**(b) njobs = 3: it finishes**", sz=14, color=TEXT),
+            table(ids, L, 2.05, cw, b, rowh=0.4, sz=11),
+            label(ids, 6.6, 1.65, 5.95, 0.35, "**(c) njobs = 8: it deadlocks**", sz=14,
+                  color=TEXT),
+            table(ids, 6.6, 2.05, [0.55, 1.55, 0.7, 1.75, 0.65], c, rowh=0.4, sz=11),
+            textbox(ids, 6.6, 4.25, 5.95, 1.2, [
+                para("The host waits for room in **cmd**: only the server can make it.  The "
+                     "server waits for room in **resp**: only the host can make it, and it will "
+                     "not read until every command is sent.", sz=13, color=TEXT)]),
+            label(ids, L, 4.6, 5.6, 0.8, "In (b) the server blocks at step 3 too, but the host "
+                  "is about to read, so it drains.", sz=13, color=TEXT),
+            band(ids, "Each step: what happens until something blocks.  The exact interleaving "
+                      "does not change where it stops.", y=5.55, h=0.6, sz=14),
+            sldnum_ph(ids)]
+
+
+def s_hs_solution(ids):
+    return [title_ph(ids, "A Host and a Server"), pill(ids, "SOLUTION"),
+            textbox(ids, L, 1.7, 7.3, 4.4, [
+                part("(a)", "Two channels between two tasks, one each way: a **feedback** cycle",
+                     14, spcBef=0),
+                part("(d)", "The host can get as far ahead as the loop holds: 2 in cmd, 1 held "
+                            "by the server, 2 in resp.  !!njobs ≥ 6!! deadlocks: njobs > "
+                            "depth(cmd) + depth(resp) + 1", 14),
+                part("(e)", "**Host**: read responses as you go, never more than 5 ahead.  "
+                            "Works for **any** njobs", 14),
+                kit.cont("**FIFOs**: make one at least njobs deep.  Works only up to that size: "
+                         "it moves the threshold", 14, spcBef=6)]),
+            errcard(ids, 8.35, 1.75, 4.2, 1.25, "Common error", [
+                "\"It passed C simulation.\"  The C model's streams are unbounded: the host "
+                "sends everything, and nothing blocks."], sz=12),
+            card(ids, 8.35, 3.2, 4.2, 1.3, [
+                para("**Unit 9's situation**", sz=14, color=TEXT, spcAft=3),
+                para("A host that pushes every job into the command queue before reading the "
+                     "completion queue is exactly this design.", sz=13, color=TEXT)]),
             sldnum_ph(ids)]
 
 
@@ -2498,7 +2526,7 @@ PLAN = [
     ("new", s_mean_kernel), ("new", s_mean_hangs), ("new", s_mean_testing), ("new", s_mean_fix),
     ("new", s_why_cycles), ("new", s_cycle_shapes), ("new", s_scatter_parallel),
     ("new", s_starvation), ("new", s_checklist),
-    ("new", s_dl_practice), ("new", s_dl_solution),
+    ("new", s_hs_practice), ("new", s_hs_walk), ("new", s_hs_solution),
     ("new", s_unit_summary),
 ]
 EXPECTED = {1: "Unit 9", 2: "Learning Objectives"}
