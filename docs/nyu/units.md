@@ -81,7 +81,8 @@ machine and submitted to Gradescope. Units 10 and 11 are still being revised.
     Google's TPU, and output-stationary, as in Waveflow), and how one tile is fed and timed;
     tiling in two stages: tiles the size of the array, their reads, writes and compute, and how
     they pipeline (read, compute, drain and write, with shadow registers), then two-level tiles
-    held on chip, which cut the reads; the TPU v1 case study and its roofline, and an H100's
+    held on chip, which cut the reads, and panels of K, which trade operand memory for the
+    tile's sums; output- against weight-stationary, counted; the TPU v1 case study and its roofline, and an H100's
     Tensor Cores for contrast; Waveflow's
     systolic engine against its compute, input and output bounds, and why a 16 × 16 array misses
     timing; load, compute and store over tiles

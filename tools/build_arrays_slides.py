@@ -18,7 +18,8 @@ Seven sections:
      one tile: how it is fed and how long it takes
   4. tiling, in two stages: tiles the size of the array, counted and pipelined (read, compute,
      drain, write; shadow registers; LW >= R + C); then two-level tiles held in BRAM, which cut
-     only the reads; K panels, loop order
+     only the reads; K panels, loop order, and what panels cost; output- against
+     weight-stationary, counted
   5. case study, Google's TPU v1, and its later generations
   6. case study, Waveflow's systolic engine, measured: tiles back to back, the three bounds,
      resources, timing at 16x16
@@ -1855,6 +1856,120 @@ def s_loop_order(ids):
             sldnum_ph(ids)]
 
 
+def panel_cost(M, K, Nn, R, C, L, LW, Tm, Tn, Tk=None):
+    """Two-level tiling, without panels (Tk=None) or with panels of Tk: cycles and storage.
+    Storage is in values; the sums with panels are wide."""
+    kk = K if Tk is None else Tk
+    return {"compute": M * K * Nn // (R * C),
+            "read": M * K * Nn * (Tm + Tn) // (Tm * Tn * LW),
+            "write": M * Nn // LW,
+            "drain": M * Nn * (K // kk) // L,
+            "ab": kk * (Tm + Tn),
+            "sums": R * C if Tk is None else Tm * Tn}
+
+
+#: slide 42's 16 x 16 array at 4 values a word, at its tile T = 2RC/LW = 128
+PNR, PNL, PNLW, PNK, PNT, PNTK = 16, 4, 4, 1024, 128, 128
+
+
+def s_panel_count(ids):
+    R = C = PNR
+    nop = panel_cost(PNK, PNK, PNK, R, C, PNL, PNLW, PNT, PNT)
+    pan = panel_cost(PNK, PNK, PNK, R, C, PNL, PNLW, PNT, PNT, PNTK)
+    assert PNT == 2 * R * C // PNLW and PNTK >= R * C // PNL
+    assert (pan["compute"], pan["read"], pan["write"]) == (4_194_304, 4_194_304, 262_144)
+    assert (nop["drain"], pan["drain"]) == (262_144, 2_097_152)
+    assert pan["drain"] <= pan["compute"]
+    assert (nop["ab"], pan["ab"], pan["sums"]) == (262_144, 32_768, 16_384)
+    assert all(nop[k] == pan[k] for k in ("compute", "read", "write"))
+    rows = [["", "Two levels", "+ panels of Tk"],
+            ["Compute (steps)", "MKN / (R·C)", "MKN / (R·C)"],
+            ["Read A, B (cycles)", "MKN·(1/Tm + 1/Tn) / LW", "MKN·(1/Tm + 1/Tn) / LW"],
+            ["Write C (cycles)", "MN / LW", "MN / LW"],
+            ["Drain (cycles)", "MN / L", "MN·**(K/Tk)** / L"],
+            ["Store A, B", "K·(Tm + Tn)", "**Tk**·(Tm + Tn)"],
+            ["Store sums", "R·C, in the array", "**Tm·Tn**, wide, in BRAM"]]
+    f = "{:,}".format
+    return [title_ph(ids, "What Panels Cost"),
+            table(ids, L, 1.65, [2.2, 2.7, 2.8], lo.ctr(rows), rowh=0.38, sz=14),
+            card(ids, 8.75, 1.65, 3.8, 2.66, [
+                para(f"{R} × {C} array,  L = LW = {PNL}", sz=13, color=VIOLET, b=True,
+                     spcAft=2),
+                para(f"M = N = K = {PNK},  T = {PNT},  Tk = {PNTK}", sz=13, color=VIOLET,
+                     b=True, spcAft=4),
+                para(f"compute {f(pan['compute'])},  read {f(pan['read'])}: at the ridge",
+                     sz=12, color=TEXT, spcAft=3),
+                para(f"drain {f(nop['drain'])} → {f(pan['drain'])}: still hidden",
+                     sz=12, color=TEXT, spcAft=3),
+                para(f"A, B: {f(nop['ab'])} → **{f(pan['ab'])}** values", sz=12, color=TEXT,
+                     spcAft=3),
+                para(f"sums: {f(nop['sums'])} → **{f(pan['sums'])}** wide values", sz=12,
+                     color=TEXT, spcAft=3),
+                para("double-buffer the panels to prefetch: ×2", sz=12, color=TEXT)]),
+            col(ids, L, W, [
+                "Panels leave compute, reads and writes alone: **Tm, Tn set the traffic**",
+                ("-", "the array drains K/Tk times as often: hidden while **Tk ≥ R·C / L**"),
+                "Storage moves from A and B to C: the Tm × Tn sums are the part you can't "
+                "shrink"],
+                y=4.45, h=1.2, sz=15, sub=13),
+            band(ids, "Tm × Tn buys the reuse; Tk only has to fit.", y=5.75, h=0.5, sz=16),
+            sldnum_ph(ids)]
+
+
+def flow_counts(M, K, Nn, R, C):
+    """One level, an R x C array.  Output-stationary: PE (i, j) keeps c_ij over all of K.
+    Weight-stationary: PE (k, j) keeps b_kj (B is the weights); each R x C block of B serves all
+    M rows of A, and its partial sums leave the array into M x C accumulators."""
+    os_ = {"a": M * K * Nn // C, "b": M * K * Nn // R, "sums": M * Nn, "c": M * Nn}
+    blocks = (K // R) * (Nn // C)
+    ws = {"a": blocks * M * R, "b": blocks * R * C, "sums": blocks * M * C, "c": M * Nn}
+    return os_, ws
+
+
+#: a layer through slide 45's 16 x 16 array: a batch of 256, 1024 in, 1024 out
+FLR, FLM, FLK, FLN = 16, 256, 1024, 1024
+
+
+def s_flow_count(ids):
+    o, w = flow_counts(FLM, FLK, FLN, FLR, FLR)
+    assert o["a"] == w["a"] == 16_777_216
+    assert (o["b"], w["b"]) == (16_777_216, FLK * FLN)
+    assert (o["sums"], w["sums"]) == (FLM * FLN, FLM * FLN * FLK // FLR) == (262_144, 16_777_216)
+    assert o["b"] == w["sums"]      # B's re-reads become C's partial sums, one for one
+    rows = [["", "Output-stationary", "Weight-stationary"],
+            ["Stays in a PE", "a sum c_{ij}", "a weight b_{kj}"],
+            ["Read A", "MKN / C", "MKN / C"],
+            ["Read B", "MKN / R", "**KN**: once"],
+            ["Sums out of the array", "MN, finished", "**MN·K/R**, partial, wide"],
+            ["Write C", "MN", "MN"],
+            ["Beside the array", "R·C shadows", "R·C next weights, **M × C** wide sums"],
+            ["Hidden while", "K ≥ R·C / L (drain)", "M ≳ R (weight load)"]]
+    f = "{:,}".format
+    return [title_ph(ids, "Output- or Weight-Stationary?"),
+            table(ids, L, 1.65, [2.2, 2.4, 3.1], lo.ctr(rows), rowh=0.38, sz=14),
+            card(ids, 8.75, 1.65, 3.8, 3.04, [
+                para(f"{FLR} × {FLR} array, one level", sz=13, color=VIOLET, b=True,
+                     spcAft=2),
+                para(f"a batch M = {FLM},  K = N = {FLK}", sz=13, color=VIOLET, b=True,
+                     spcAft=4),
+                para(f"A: {f(o['a'])} either way", sz=12, color=TEXT, spcAft=3),
+                para(f"B: {f(o['b'])} → **{f(w['b'])}**", sz=12, color=TEXT, spcAft=3),
+                para(f"sums out: {f(o['sums'])} → **{f(w['sums'])}**", sz=12, color=TEXT,
+                     spcAft=3),
+                para("B's re-reads become C's partial sums: the same count, moved from "
+                     "memory to the accumulators", sz=12, color=TEXT)]),
+            col(ids, L, W, [
+                "Weight-stationary: each weight read **once** and used M times: the batch is "
+                "the intensity",
+                "Output-stationary: the sum stays, exact and wide, over any K; nothing need be "
+                "reused"], y=4.8, h=0.75, sz=14),
+            band(ids, "Keep what is reused or costly to move: weights over a batch (TPU), long "
+                      "wide sums (Waveflow).", y=5.55, sz=15),
+            foot(ids, "Same compute either way: MKN / (R·C) steps.  Not universal in ML: Eyeriss "
+                      "is row-stationary, ShiDianNao output-stationary."),
+            sldnum_ph(ids)]
+
+
 def s_tile_practice(ids):
     return [title_ph(ids, "Tile Traffic"), pill(ids, "PRACTICE"),
             textbox(ids, L, 1.7, W, 0.9, [
@@ -2108,7 +2223,7 @@ PLAN = [
     ("new", s_one_level), ("new", s_one_level_count), ("new", s_pipe_seq),
     ("new", s_pipe_array), ("new", s_pipe_overlap), ("new", s_pipe_total), ("new", s_pipe_pace),
     ("new", s_two_level), ("new", s_two_level_count), ("new", s_traffic),
-    ("new", s_tiles), ("new", s_loop_order),
+    ("new", s_tiles), ("new", s_loop_order), ("new", s_panel_count), ("new", s_flow_count),
     ("new", s_tile_practice), ("new", s_tile_solution),
     ("new", s_outline(4)),
     ("new", s_tpu_glance), ("new", s_tpu_mxu), ("new", s_tpu_roofline), ("new", s_tpu_gens),
