@@ -79,7 +79,9 @@ machine and submitted to Gradescope. Units 10 and 11 are still being revised.
   * The cost of a matrix product and its arithmetic intensity; broadcast, fanout and the delay
     line; systolic arrays, stepped cycle by cycle in both dataflows (weight-stationary, as in
     Google's TPU, and output-stationary, as in Waveflow), and how one tile is fed and timed;
-    tiling and a tile's memory traffic; the TPU v1 case study and its roofline; Waveflow's
+    tiling in two stages: tiles the size of the array, their reads, writes and compute, and how
+    they pipeline (read, compute, drain and write, with shadow registers), then two-level tiles
+    held on chip, which cut the reads; the TPU v1 case study and its roofline; Waveflow's
     systolic engine against its compute, input and output bounds, and why a 16 × 16 array misses
     timing; load, compute and store over tiles
   * [Animations](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/figs) of the
