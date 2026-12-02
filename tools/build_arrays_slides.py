@@ -14,10 +14,12 @@ Seven sections:
 
   1. the cost of a matrix product: MACs, values moved, arithmetic intensity
   2. broadcast and fanout: the row-at-a-time multiplier, fanout, the delay line
-  3. systolic arrays: one PE, the skew, a 3x3 example step by step in both dataflows
-  4. case study, Google's TPU v1, and its later generations
-  5. Waveflow's systolic engine, measured: the three bounds, resources, timing at 16x16
-  6. tiling: output tiles and K panels, traffic per tile, loop order
+  3. systolic arrays: one PE, the skew, a 3x3 example step by step in both dataflows, and
+     one tile: how it is fed and how long it takes
+  4. tiling: output tiles and K panels, traffic per tile, loop order
+  5. case study, Google's TPU v1, and its later generations
+  6. case study, Waveflow's systolic engine, measured: tiles back to back, the three bounds,
+     resources, timing at 16x16
   7. load, compute and store over tiles: SystolicEngineMem, feeding a large array
 
 Where the numbers come from:
@@ -140,8 +142,8 @@ def matrix(ids, x, y, nr, nc, cw, ch, name, dims, fill, line, sz=13):
 
 # ------------------------------------------------------------------ outline ---
 SECTIONS = ["The Cost of a Matrix Product", "Broadcast and Fanout", "Systolic Arrays",
-            "Case Study: Google's TPU", "A Systolic Engine, Measured",
-            "Tiling: Load, Compute and Store"]
+            "Tiling", "Case Study: Google's TPU", "Case Study: Waveflow's Systolic Engine",
+            "Load, Compute and Store over Tiles"]
 
 
 def s_outline(active):
@@ -163,14 +165,16 @@ def s_objectives(ids):
              "is compute- or memory-bound"],
             ["Find fanout", "Spot a broadcast in an unrolled loop, and replace it with a delay line"],
             ["Run a systolic array by hand",
-             "Skew the inputs and step an array cycle by cycle, output- and weight-stationary"],
+             "Skew the inputs, step an array cycle by cycle in both dataflows, and time one tile"],
+            ["Tile a large product",
+             "Count a tile's traffic and intensity, and say when it is compute-bound"],
             ["Read a roofline", "Place a workload on TPU v1's roofline and say what limits it"],
             ["Bound a systolic engine",
              "Find its compute, input and output bounds, and compare them with the RTL"],
-            ["Tile a large product",
-             "Count a tile's traffic and intensity, and overlap load, compute and store"]]
+            ["Overlap load, compute, store",
+             "Draw a tile pipeline's timeline and find what sets its pace"]]
     return [title_ph(ids, "Learning Objectives"),
-            table(ids, 0.9, 1.7, [3.4, 8.1], rows, rowh=0.52, sz=14),
+            table(ids, 0.9, 1.7, [3.4, 8.1], rows, rowh=0.48, sz=14),
             label(ids, 0.9, 5.65, 11.3, 0.4, "Builds on unit 8 (unrolling, partitioning), unit 6 "
                   "(timing) and unit 10 (load, compute and store as tasks).", sz=12),
             sldnum_ph(ids)]
@@ -290,7 +294,7 @@ def s_intensity(ids):
                 para("compute-bound  ⇔  I ≥ P / LW", sz=15, color=TEXT, align="ctr")]),
             card(ids, 7.3, 3.6, 5.25, 1.25, [
                 para("This one inequality returns four times:", sz=14, color=TEXT, spcAft=2),
-                para("the TPU's roofline (§4), the engine's bounds (§5), a tile's traffic (§6), "
+                para("a tile's traffic (§4), the TPU's roofline (§5), the engine's bounds (§6), "
                      "the feeder (§7)", sz=13, color=MUTED)], fill=SLATETINT),
             band(ids, "Count the MACs and the values moved; their ratio tells you which one "
                       "limits you.", y=5.55, sz=16),
@@ -501,6 +505,114 @@ def s_delay_line(ids):
     return out
 
 
+SCALE_SRC = """
+for (int i = 0; i < N; i++) {
+#pragma HLS PIPELINE II=1
+  for (int j = 0; j < M; j++) {
+#pragma HLS UNROLL
+    y[i][j] = b[i] * x[i][j];
+  }
+}
+"""
+
+SCALE_DLY_SRC = """
+for (int i = 0; i < N + M - 1; i++) {
+#pragma HLS PIPELINE II=1
+  for (int j = M - 1; j > 0; j--) {
+#pragma HLS UNROLL
+    bdly[j] = bdly[j - 1];
+  }
+  bdly[0] = (i < N) ? b[i] : 0;
+  for (int j = 0; j < M; j++) {
+#pragma HLS UNROLL
+    int r = i - j;         // the row column j works on
+    if (r >= 0 && r < N)
+      y[r][j] = bdly[j] * x[r][j];
+  }
+}
+"""
+
+SCALE_IDLY_SRC = """
+// idly initialized to -1 (empty)
+for (int i = 0; i < N + M - 1; i++) {
+#pragma HLS PIPELINE II=1
+  for (int j = M - 1; j > 0; j--) {
+#pragma HLS UNROLL
+    bdly[j] = bdly[j - 1];
+    idly[j] = idly[j - 1];
+  }
+  bdly[0] = (i < N) ? b[i] : 0;
+  idly[0] = (i < N) ? i : -1;
+  for (int j = 0; j < M; j++) {
+#pragma HLS UNROLL
+    int r = idly[j];       // the row rides along
+    if (r >= 0)
+      y[r][j] = bdly[j] * x[r][j];
+  }
+}
+"""
+
+
+def _scale_trace(n=4, m=3):
+    """Run SCALE_DLY_SRC: [(bdly as names, the row each column works on or None)] per i."""
+    bdly, rows = [None] * m, []
+    for i in range(n + m - 1):
+        bdly = [f"b{i}" if i < n else None] + bdly[:-1]
+        rows.append(([v or "0" for v in bdly],
+                     [i - j if 0 <= i - j < n else None for j in range(m)]))
+    return rows
+
+
+def s_scale_practice(ids):
+    return [title_ph(ids, "Scaling Each Row"), pill(ids, "PRACTICE"),
+            label(ids, L, 1.6, 5.8, 0.6, "y[i][j] = b[i]·x[i][j]:  one b per row, a row a cycle.",
+                  sz=15, color=TEXT),
+            lo.code(ids, L, 2.05, 5.6, SCALE_SRC, sz=11),
+            textbox(ids, L, 3.8, 5.8, 2.35, [
+                part("(a)", "What is the fanout of b[i]?", 14, spcBef=0),
+                part("(b)", "In the code on the right, take M = 3, N = 4.  Give bdly at the end "
+                            "of each iteration i = 0 … 5, and the y[r][j] each column computes.",
+                     14, spcBef=5),
+                part("(c)", "What is the fanout of each bdly[j]?  Of the loop counter i?", 14,
+                     spcBef=5),
+                part("(d)", "Change the code so that no fanout grows with M.", 14, spcBef=5)]),
+            label(ids, 6.6, 1.6, 5.9, 0.4, "With a delay line on b:", sz=13, color=TEXT,
+                  b=True),
+            lo.code(ids, 6.6, 1.95, 5.95, SCALE_DLY_SRC, sz=10),
+            homework(ids, "Delay Line"),
+            sldnum_ph(ids)]
+
+
+def s_scale_solution(ids):
+    trace = _scale_trace()
+    assert trace[2] == (["b2", "b1", "b0"], [2, 1, 0])
+    assert trace[5] == (["0", "0", "b3"], [None, None, 3])
+    rows = [["i", "bdly", "col 0", "col 1", "col 2"]]
+    for i, (b, r) in enumerate(trace):
+        rows.append([str(i), "[" + ", ".join(b) + "]"] +
+                    [f"y[{rr}][{j}]" if rr is not None else "–" for j, rr in enumerate(r)])
+    return [title_ph(ids, "Scaling Each Row"), pill(ids, "SOLUTION"),
+            textbox(ids, L, 1.6, 5.9, 0.4, [
+                part("(a)", "b[i] reaches all M multipliers: fanout **M**", 14, spcBef=0)]),
+            textbox(ids, L, 2.05, 5.9, 0.4, [
+                part("(b)", "bdly[j] = b[i − j]: column j works on row **i − j**", 14,
+                     spcBef=0)]),
+            table(ids, L + 0.45, 2.45, [0.45, 1.45, 0.95, 0.95, 0.95], lo.ctr(rows), rowh=0.27,
+                  sz=11),
+            textbox(ids, L, 4.45, 5.9, 1.1, [
+                para("A staircase: N + M − 1 = 6 iterations, each an anti-diagonal of y.", sz=13,
+                     color=MUTED, spcBef=0),
+                part("(c)", "bdly[j]: its multiplier and the next register, **2**.  But i drives "
+                            "M subtractors (r = i − j): fanout **M** again.  The broadcast moved.",
+                     14, spcBef=6)]),
+            label(ids, 6.6, 1.6, 5.9, 0.4, "(d)  Put the row index on a delay line too:", sz=14,
+                  color=TEXT, b=True),
+            lo.code(ids, 6.6, 1.95, 5.95, SCALE_IDLY_SRC, sz=10),
+            band(ids, "idly[j] drives the next register, r ≥ 0 and two addresses: fanout 4, for "
+                      "any M.  Cost: M more registers.", y=5.6, sz=14),
+            sldnum_ph(ids)]
+
+
 def s_neighbors(ids):
     return [title_ph(ids, "Only to a Neighbour?"),
             col(ids, L, 6.0, [
@@ -656,31 +768,71 @@ s_ws_c = _frames("Weight-Stationary, Step by Step (3)",
                  "for the next rows of A.", "sys_ws.gif")
 
 
-def s_os_timing(ids):
-    c = N["centre"]
-    return [title_ph(ids, "How Long a Tile Takes"),
-            col(ids, L, 6.3, [
-                "The R × C outputs an array holds at once: a **tile** of C",
-                "One tile alone, output-stationary:",
-                ("-", "k steps of products"),
-                ("-", "+ R + C − 2 of skew (the last PE starts late)"),
-                ("-", "+ R·C / L to drain, L results a step"),
-                "Next tile while this one drains: **shadow registers**",
-                ("-", "each PE hands its sum to a shadow and starts again"),
-                ("-", "tiles follow every **P = max(k, R·C/L, L)** steps")], h=4.0, sz=17,
-                sub=15),
-            card(ids, 7.3, 1.8, 5.25, 2.0, [
-                para("3 × 3 example", sz=15, color=VIOLET, b=True, spcAft=4),
-                para("k + R + C − 2 = 3 + 3 + 3 − 2 = **7 steps** (0 to 6)", sz=15, color=TEXT,
-                     spcAft=8),
-                para(f"Waveflow's centre: R × C = {c['R']} × {c['C']}, L = {c['L']}, k = {c['k']}",
-                     sz=15, color=VIOLET, b=True, spcAft=4),
-                para(f"alone 8 + 10 + 8 = 26 steps;  overlapped P = max(8, 8, 4) = **8**",
-                     sz=15, color=TEXT)]),
-            band(ids, "Overlapped, the skew and the drain are hidden: the array does a MAC in "
-                      "every PE every step.", y=5.55, sz=16),
-            foot(ids, "docs/guide/dsp/systolic/systolic_theory.md in Waveflow: \"How long a tile "
-                      "takes\"."),
+def s_tile_feed(ids):
+    """One tile: an R x k panel of A (fat), a k x C panel of B (tall), the cells read at step t."""
+    R, K, C, t, cw = 3, 5, 3, 2, 0.4
+    xa, ya = L, 2.75
+    xb = xa + K * cw + 0.45
+    yb = ya - (K - R) * cw / 2
+    xc = xb + C * cw + 0.45
+    out = [title_ph(ids, "Feeding One Tile"),
+           label(ids, L, 1.6, 6.0, 0.35, f"R = C = {R}, k = {K}.  Shaded: what step t = {t} reads.",
+                 sz=13, color=TEXT)]
+    out += grid(ids, xa, ya, R, K, cw, cw, line=SLATE, sz=9,
+                text=lambda r, c: f"a_{{{r}{c}}}",
+                hi={(i, t - i): "B9D0EC" for i in range(R) if 0 <= t - i < K})
+    out += grid(ids, xb, yb, K, C, cw, cw, line=AMBER, sz=9,
+                text=lambda r, c: f"b_{{{r}{c}}}",
+                hi={(t - j, j): "F5CBA7" for j in range(C) if 0 <= t - j < K})
+    out += grid(ids, xc, ya, R, C, cw, cw, line=VIOLET, fill=TINT)
+    out += [label(ids, xa + K * cw, ya + 0.3, 0.45, 0.4, "·", sz=24, color=TEXT, align="ctr"),
+            label(ids, xb + C * cw, ya + 0.3, 0.45, 0.4, "=", sz=24, color=TEXT, align="ctr"),
+            label(ids, xa, ya + R * cw + 0.05, K * cw, 0.5, "A panel, R × k: row i → array row i",
+                  sz=11, align="ctr"),
+            label(ids, xb - 0.25, yb + K * cw + 0.05, C * cw + 0.5, 0.5, "B panel, k × C: column "
+                  "j → array column j", sz=11, align="ctr"),
+            label(ids, xc - 0.1, ya + R * cw + 0.05, C * cw + 0.2, 0.5, "C tile, R × C", sz=11,
+                  align="ctr")]
+    out += [col(ids, 6.75, 5.8, [
+                "The array holds an R × C **tile** of C: it needs R rows of A and C columns of B, "
+                "all of k",
+                "With the skew, at step t array row i reads **a[i][t − i]**",
+                ("-", "a different address in every row: **one bank per row of A**"),
+                ("-", "column j reads b[t − j][j]: **one bank per column of B**"),
+                "In HLS:"], y=1.6, h=2.6, sz=16, sub=14),
+            lo.code(ids, 6.75, 4.0, 5.8, """
+#pragma HLS ARRAY_PARTITION variable=A dim=1 complete
+#pragma HLS ARRAY_PARTITION variable=B dim=2 complete
+""", sz=11),
+            band(ids, "A fat panel of A and a tall panel of B make one tile: A by rows, B by "
+                      "columns.", y=5.55, sz=16),
+            sldnum_ph(ids)]
+    return out
+
+
+def s_tile_time(ids):
+    R = C = K = 3
+    rows = [["PE", "its k MACs, at steps"]]
+    for d in range(3):
+        rows.append([f"({d}, {d})", f"{2 * d} … {2 * d + K - 1}"])
+    assert (K - 1) + (R - 1) + (C - 1) == 6
+    return [title_ph(ids, "How Long One Tile Takes"),
+            col(ids, L, 6.4, [
+                "One tile, its operands already on chip",
+                ("-", "PE (i, j) does its k MACs at steps i + j  …  i + j + k − 1"),
+                ("-", "PE (R−1, C−1) starts **R + C − 2** steps after PE (0, 0)"),
+                "Last MAC at step (k − 1) + (R − 1) + (C − 1):",
+                ("-", "a tile takes **k + R + C − 2 steps**"),
+                ("-", "then C is read out of the PEs"),
+                "Useful: **k / (k + R + C − 2)** of the steps",
+                ("-", "a long k hides the skew")], h=4.0, sz=17, sub=15),
+            table(ids, 7.3, 1.75, [1.6, 3.6], lo.ctr(rows), rowh=0.4, sz=14),
+            card(ids, 7.3, 3.5, 5.25, 1.05, [
+                para("3 × 3, k = 3: 3 + 3 + 3 − 2 = **7 steps** (0 to 6), as in the frames",
+                     sz=14, color=TEXT, spcAft=6),
+                para("Useful: k = 3: 3/7 = 43%;   k = 64: 64/68 = **94%**", sz=14, color=TEXT)]),
+            band(ids, "Overlapping the next tile with this one needs extra hardware: we return to "
+                      "it with Waveflow's engine.", y=5.55, sz=15),
             sldnum_ph(ids)]
 
 
@@ -698,7 +850,7 @@ def s_tradeoff(ids):
             textbox(ids, L, 5.3, W, 0.6, [
                 para("A network's weights serve a whole batch: keep them.  Waveflow's A and B "
                      "change every job, and its exact wide sums can be **held and resumed**, "
-                     "which is what tiling over k needs (§6).", sz=14, color=TEXT)]),
+                     "which is what tiling over k needs (next section).", sz=14, color=TEXT)]),
             sldnum_ph(ids)]
 
 
@@ -828,7 +980,7 @@ def s_tpu_roofline(ids):
             lo.pic(ids, "tpu_roofline", L, 1.55, 6.3, 3.9),
             textbox(ids, 7.25, 1.6, 5.3, 3.0, [
                 kit.bullet("x: MACs per byte of **weights** read: for an MLP or LSTM, the "
-                           "batch size", sz=14, spcBef=0),
+                           "batch size, the TPU's tile height Tm (§4)", sz=14, spcBef=0),
                 kit.bullet(f"Ridge: 46 T MAC/s ÷ {T1['mem_gbs']} GB/s ≈ **{T1['ridge']:,}**",
                            sz=14),
                 kit.bullet("**Four of six apps are memory-bound**: the MLPs and LSTMs, 61% + 29% "
@@ -952,6 +1104,34 @@ def s_engine(ids):
     return out
 
 
+def s_tile_overlap(ids):
+    c = N["centre"]
+    alone = c["k"] + c["R"] + c["C"] - 2 + c["R"] * c["C"] // c["L"]
+    period = max(c["k"], c["R"] * c["C"] // c["L"], c["L"])
+    assert (alone, period) == (26, 8)
+    return [title_ph(ids, "Tiles Back to Back"),
+            col(ids, L, 6.3, [
+                "One tile alone: **k + R + C − 2** steps, then the drain",
+                ("-", "Waveflow reads C out **L** results a step: R·C / L steps"),
+                "The next tile while this one drains: **shadow registers**",
+                ("-", "each PE hands its sum to a shadow and starts again"),
+                ("-", "the next tile's skew overlaps this tile's tail"),
+                "Tiles follow every **P = max(k, R·C/L, L)** steps",
+                ("-", "the longer of the products and the drain")], h=4.0, sz=17, sub=15),
+            card(ids, 7.3, 1.8, 5.25, 1.45, [
+                para(f"Waveflow's centre: R × C = {c['R']} × {c['C']}, L = {c['L']}, k = {c['k']}",
+                     sz=15, color=VIOLET, b=True, spcAft=6),
+                para(f"alone: {c['k']} + {c['R'] + c['C'] - 2} + {c['R'] * c['C'] // c['L']} = "
+                     f"{alone} steps", sz=15, color=TEXT, spcAft=4),
+                para(f"back to back: P = max({c['k']}, {c['R'] * c['C'] // c['L']}, {c['L']}) = "
+                     f"**{period}** steps a tile", sz=15, color=TEXT)]),
+            band(ids, "When k ≥ R·C/L the skew and the drain are hidden: every PE does a MAC "
+                      "every step.", y=5.55, sz=16),
+            foot(ids, "docs/guide/dsp/systolic/systolic_theory.md in Waveflow: \"How long a tile "
+                      "takes\"."),
+            sldnum_ph(ids)]
+
+
 def s_bounds(ids):
     c = N["centre"]
     e = N["engine"]
@@ -963,7 +1143,8 @@ def s_bounds(ids):
             textbox(ids, L, 3.45, 4.2, 1.9, [
                 para("T = (m/R)(n/C) tiles, P = max(k, RC/L, L); LW values a word, a word a "
                      "cycle in and out", sz=13, color=MUTED, spcAft=6),
-                para("Compute-bound when", sz=14, color=TEXT),
+                para("Compute-bound when (§4's tile rule, the product one tile)", sz=14,
+                     color=TEXT),
                 para("**m·n / (m + n)  ≥  R·C / LW**", sz=16, align="ctr", spcAft=4),
                 para("Centre: 6.4, against 16 (64-bit) and 8 (128-bit)", sz=13, color=TEXT)]),
             lo.pic(ids, "bounds_bar", 5.2, 1.55, 7.35, 2.95),
@@ -1095,7 +1276,7 @@ def s_tiles(ids):
     out += [col(ids, 6.9, 5.65, [
                 "The array holds a **Tm × Tn** tile of C",
                 "C is cut into tiles: M/Tm × N/Tn of them",
-                "k is cut into **panels** of Tk: P = K/Tk",
+                "k is cut into **panels** of Tk: K/Tk of them",
                 "A tile = one row of A's blocks × one column of B's",
                 ("-", "a block matrix product: the same rule as numbers"),
                 "Sum the panels on chip, round once, write the tile"], y=1.7, h=3.8, sz=16,
@@ -1114,11 +1295,12 @@ def s_traffic(ids):
                 "One Tm × Tn tile over all of K:",
                 ("-", "reads **K·(Tm + Tn)** values, does **Tm·Tn·K** MACs"),
                 ("-", "intensity  **Tm·Tn / (Tm + Tn)**:  T/2 for a square tile"),
-                "The same as the compute-bound rule, mn/(m+n) ≥ R·C/LW",
+                "Compute-bound at the array's ridge (§1): R·C MACs a cycle, LW values a "
+                "cycle, so Tm·Tn/(Tm + Tn) ≥ R·C/LW",
                 "Over the whole product:",
                 ("-", "A is read **N/Tn** times, B **M/Tm** times, C written once"),
-                ("-", "bigger tiles: fewer re-reads, more on-chip memory"),
-                "The TPU's batch is its Tm: MACs a weight byte = batch"], h=4.1, sz=16, sub=14),
+                ("-", "bigger tiles: fewer re-reads, more on-chip memory")], h=4.1, sz=16,
+                sub=14),
             lo.pic(ids, "tile_intensity", 7.05, 1.55, 5.5, 3.0),
             label(ids, 7.05, 4.6, 5.5, 0.6, "A tile is compute-bound above its array's line: "
                   "a 16 × 16 array at 4 values a word needs T ≥ 128.", sz=12, color=TEXT),
@@ -1154,7 +1336,7 @@ def s_loop_order(ids):
             lo.code(ids, 6.75, 1.95, 5.8, LOOP_K, sz=12),
             textbox(ids, L, 3.6, 5.8, 1.9, [
                 kit.bullet("A tile's sums never leave the chip", sz=14, spcBef=0),
-                kit.bullet("Needs K ≤ panels on chip (Waveflow: K ≤ Pmax·Kmax)", sz=14),
+                kit.bullet("Any K: the sums stay in the PEs while the panels stream past", sz=14),
                 kit.bullet("A and B re-read per tile", sz=14)]),
             textbox(ids, 6.75, 3.6, 5.8, 1.9, [
                 kit.bullet("A panel of B can stay for all of C (weight-stationary over tiles)",
@@ -1386,14 +1568,14 @@ def s_summary(ids):
             ["2. Broadcast", "an unrolled multiplier has fanout n; a delay line trades a cycle "
                              "for a fanout of 2"],
             ["3. Systolic arrays", "neighbour wires, skewed inputs: PE (i, j) sees k at step "
-                                   "k + i + j; weight- or output-stationary"],
-            ["4. TPU", "65,536 MACs, ridge 1,350: most workloads memory-bound"],
-            ["5. Engine, measured", "compute, input, output bounds; local wires for control "
-                                    "too"],
-            ["6. Tiling", "intensity Tm·Tn/(Tm+Tn); overlap load, compute, store; the "
-                            "read port sets the pace"]]
+                                   "k + i + j; a tile in k + R + C − 2 steps"],
+            ["4. Tiling", "intensity Tm·Tn/(Tm+Tn): bigger tiles, fewer re-reads"],
+            ["5. TPU", "65,536 MACs, ridge 1,350: most workloads memory-bound"],
+            ["6. Engine, measured", "tiles every max(k, RC/L, L) steps; compute, input, output "
+                                    "bounds; local wires for control too"],
+            ["7. Load, compute, store", "overlap them over tiles: the read port sets the pace"]]
     return [title_ph(ids, "Summary"),
-            table(ids, L, 1.65, [2.6, 9.2], rows, rowh=0.5, sz=14),
+            table(ids, L, 1.65, [2.9, 8.9], rows, rowh=0.45, sz=14),
             band(ids, "An array is only as fast as the data that reach it.", y=5.55, sz=17),
             sldnum_ph(ids)]
 
@@ -1405,20 +1587,23 @@ PLAN = [
     ("new", s_cost_practice), ("new", s_cost_solution),
     ("new", s_outline(1)),
     ("new", s_row_mult), ("new", s_broadcast), ("new", s_fanout), ("new", s_delay_line),
+    ("new", s_scale_practice), ("new", s_scale_solution),
     ("new", s_neighbors),
     ("new", s_outline(2)),
-    ("new", s_pe), ("new", s_skew), ("new", s_os_a), ("new", s_os_b), ("new", s_os_c), ("new", s_os_timing),
+    ("new", s_pe), ("new", s_skew), ("new", s_os_a), ("new", s_os_b), ("new", s_os_c),
+    ("new", s_tile_feed), ("new", s_tile_time),
     ("new", s_ws_a), ("new", s_ws_b), ("new", s_ws_c), ("new", s_tradeoff),
     ("new", s_sys_practice), ("new", s_sys_solution),
     ("new", s_outline(3)),
-    ("new", s_tpu_glance), ("new", s_tpu_mxu), ("new", s_tpu_roofline), ("new", s_tpu_gens),
-    ("new", s_tpu_practice), ("new", s_tpu_solution),
-    ("new", s_outline(4)),
-    ("new", s_engine), ("new", s_bounds), ("new", s_bounds_practice), ("new", s_bounds_solution),
-    ("new", s_resources), ("new", s_timing16),
-    ("new", s_outline(5)),
     ("new", s_tiles), ("new", s_traffic), ("new", s_loop_order),
     ("new", s_tile_practice), ("new", s_tile_solution),
+    ("new", s_outline(4)),
+    ("new", s_tpu_glance), ("new", s_tpu_mxu), ("new", s_tpu_roofline), ("new", s_tpu_gens),
+    ("new", s_tpu_practice), ("new", s_tpu_solution),
+    ("new", s_outline(5)),
+    ("new", s_engine), ("new", s_tile_overlap), ("new", s_bounds), ("new", s_bounds_practice),
+    ("new", s_bounds_solution), ("new", s_resources), ("new", s_timing16),
+    ("new", s_outline(6)),
     ("new", s_engine_mem), ("new", s_lcs_timeline), ("new", s_lcs_measured),
     ("new", s_lcs_practice), ("new", s_lcs_solution), ("new", s_feed_large),
     ("new", s_demo), ("new", s_summary),

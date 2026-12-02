@@ -78,9 +78,10 @@ machine and submitted to Gradescope. Units 10 and 11 are still being revised.
   * Lecture:  [[PDF]](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/arrays.pdf) [[pptx]](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/arrays.pptx)
   * The cost of a matrix product and its arithmetic intensity; broadcast, fanout and the delay
     line; systolic arrays, stepped cycle by cycle in both dataflows (weight-stationary, as in
-    Google's TPU, and output-stationary, as in Waveflow); the TPU v1 case study and its roofline;
-    Waveflow's systolic engine against its compute, input and output bounds, and why a 16 × 16
-    array misses timing; tiling, and load, compute and store over tiles
+    Google's TPU, and output-stationary, as in Waveflow), and how one tile is fed and timed;
+    tiling and a tile's memory traffic; the TPU v1 case study and its roofline; Waveflow's
+    systolic engine against its compute, input and output bounds, and why a 16 × 16 array misses
+    timing; load, compute and store over tiles
   * [Animations](https://github.com/sdrangan/hwdesign/tree/main/units/unit11_arrays/figs) of the
     3 × 3 example: `sys_ws.gif` and `sys_os.gif`
   * Demo:  [Systolic](../demos/systolic/), the engine in pysim against its three bounds
