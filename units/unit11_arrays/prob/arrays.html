@@ -65,59 +65,77 @@
     </div>
     <div class="question">
         <h2>Question 3. Fanout</h2>
-        <p>Consider a simple Vitis loop:</p>
-        <pre><code>
-        for (int i = 0; i &lt; N; i++) {
-        #pragma HLS PIPELINE II=1
-            for (int j=0; j &lt; M; j++) {
-        #pragma HLS UNROLL
-                y[i][j] = f(x[i][j], b);
-            }
-        }
-        </code></pre>
-        <p>Here, the parameter <code>b</code> is shared among all instances of the function <code>f</code>.</p>
 
+        <p>A histogram counts how many samples \(x[i]\), \(i = 0, \ldots, N-1\), fall in each of \(M\) bins.  Bin \(j\) holds the values in \([\mathit{edge}[j], \mathit{edge}[j+1])\), so <code>edge</code> has \(M+1\) entries.  A first version checks every bin at once:</p>
+        <pre><code>for (int i = 0; i &lt; N; i++) {
+#pragma HLS PIPELINE II=1
+    int xi = x[i];
+    for (int j = 0; j &lt; M; j++) {
+#pragma HLS UNROLL
+        if (xi &gt;= edge[j] &amp;&amp; xi &lt; edge[j+1]) hist[j]++;
+    }
+}
+</code></pre>
+        <p>Assume <code>edge</code> and <code>hist</code> are fully partitioned into registers.</p>
         <ol type="a">
-            <li>What is the fanout of the input signal <code>b</code> in this design as a function of \(M\)?</li>
-            <li>Suppose that to reduce the fanout, replaces <code>b</code> with a vector of copies of <code>b</code>:
-            <pre><code>
-            bcopy[0] = b;
-            for (int j = 1; j &lt; M; j++) {
-            #pragma HLS PIPELINE II=1
-                bcopy[j] = bcopy[j-1];
-            }
-            </code></pre>
-            and then replaces <code>b</code> with <code>bcopy[j]</code> in the original loop.
-            How many additional registers are required to implement this copy?
-            </li>
-            <li>What is the fanout of <code>b</code> and each <code>bcopy[j]</code> in this design?</li>
-            <li>Using the copy approach, what is the total number of cycles required to compute all values of <code>y</code> as a function of \(N\) and \(M\)?</li>
+            <li>What is the fanout of <code>xi</code>, as a function of \(M\)?</li>
+            <li>Now consider this second version, with <code>xdly</code> and <code>vdly</code> fully partitioned and initialized to 0:
+            <pre><code>for (int i = 0; i &lt; N + M - 1; i++) {
+#pragma HLS PIPELINE II=1
+    for (int j = M - 1; j &gt; 0; j--) {
+#pragma HLS UNROLL
+        xdly[j] = xdly[j-1];
+        vdly[j] = vdly[j-1];
+    }
+    xdly[0] = (i &lt; N) ? x[i] : 0;
+    vdly[0] = (i &lt; N);
+    for (int j = 0; j &lt; M; j++) {
+#pragma HLS UNROLL
+        if (vdly[j] &amp;&amp; xdly[j] &gt;= edge[j] &amp;&amp; xdly[j] &lt; edge[j+1]) hist[j]++;
+    }
+}
+</code></pre>
+            To convince yourself that it computes the same histogram, take \(M = 3\), \(N = 4\), <code>edge = [0, 1, 2, 3]</code> and <code>x = [2, 0, 2, 1]</code>.  Give <code>xdly</code>, <code>vdly</code> and <code>hist</code> at the end of each iteration \(i = 0, \ldots, 5\).  Is the final <code>hist</code> correct?  What would it be without <code>vdly</code>?</li>
+            <li>Draw a circuit diagram of the second version for \(M = 3\): the registers of the two delay lines, the comparators, and how each bin's counter is enabled.</li>
+            <li>In the second version, which signal has the largest fanout, and what is it?  How does it grow with \(M\)?  What did the lower fanout cost?</li>
         </ol>
+        
     </div>
     <div class="question">
         <h2>Question 4. Delay Line</h2>
-        <p>Suppose you want to compute <code>Y[i,j] = B[i] X[i,j]</code>.  To avoid the broadcast of <code>B[i]</code> to all multiplier units, you create a delay line:</p>
-        <pre><code>
-        for (int t=0; t&lt;T; t++) {
-        #pragma HLS PIPELINE II=1
-            for (j=M-1; j&gt;0; j--) {
-        #pragma HLS unroll
-                Bdly[j] = Bdly[j-1];
-            }
-            Bdly[0] = B[t];
-            ...  
-        }
-        </code></pre>
-        <p>where <code>Bdly</code> is initialized to <code>0</code>.</p>
-        
+
+        <p>A kernel scales each row of a matrix by its own factor, \(y[i][j] = b[i]\,x[i][j]\), for \(i = 0, \ldots, N-1\) and \(j = 0, \ldots, M-1\), a row a cycle:</p>
+        <pre><code>for (int i = 0; i &lt; N; i++) {
+#pragma HLS PIPELINE II=1
+    for (int j = 0; j &lt; M; j++) {
+#pragma HLS UNROLL
+        y[i][j] = b[i] * x[i][j];
+    }
+}
+</code></pre>
         <ol type="a">
-            <li>Suppose that \(M=3\) and the first \(N=4\) values of <code>B[i]</code> are:
-            \[
-                B = [1, 4, 5, 7, \ldots]
-            \]
-            What are the values of <code>Bdly</code> at the end of the iterations \(t=0,1,2\)?</li>
-            <li>In general, at the end of iteration \(t\), write <code>Bdly[j]</code> in terms of the input sequence <code>B[i]</code>.</li>
+            <li>What is the fanout of <code>b[i]</code>, as a function of \(M\)?</li>
+            <li>Now consider this version, with <code>bdly</code> fully partitioned and initialized to 0:
+            <pre><code>for (int i = 0; i &lt; N + M - 1; i++) {
+#pragma HLS PIPELINE II=1
+    for (int j = M - 1; j &gt; 0; j--) {
+#pragma HLS UNROLL
+        bdly[j] = bdly[j-1];
+    }
+    bdly[0] = (i &lt; N) ? b[i] : 0;
+    for (int j = 0; j &lt; M; j++) {
+#pragma HLS UNROLL
+        int r = i - j;         // the row column j works on
+        if (r &gt;= 0 &amp;&amp; r &lt; N)
+            y[r][j] = bdly[j] * x[r][j];
+    }
+}
+</code></pre>
+            Take \(M = 3\) and \(N = 4\), and write the samples \(b_0, b_1, b_2, b_3\).  Give <code>bdly</code> at the end of each iteration \(i = 0, \ldots, 5\), and the element <code>y[r][j]</code> that each column \(j\) computes in that iteration.</li>
+            <li>In the code of (b), what is the fanout of each <code>bdly[j]</code>?  What is the fanout of the loop counter <code>i</code>?</li>
+            <li>Change the code of (b) so that no signal's fanout grows with \(M\).  What is the largest fanout now, and what did it cost?</li>
         </ol>
+        
     </div>
     <div class="question">
         <h2>Question 5. 2x3 Systolic Array</h2>
@@ -141,7 +159,31 @@ S[1][j](t) = Xdly[1][j](t) * W[1][j] + S[0][j](t-1)
         </ol>
     </div>
     <div class="question">
-        <h2>Question 6. Three bounds</h2>
+        <h2>Question 6. Tile traffic</h2>
+        <p>A \(32 \times 32\) systolic array does 1024 multiply-accumulates (MACs) a cycle.  It computes \(C = AB\), with \(A\) of size \(512 \times 256\) and \(B\) of size \(256 \times 512\), in square output tiles of \(T \times T\), output-stationary: each tile runs over all of \(K = 256\), its sums kept on chip, and is written once.  Memory moves 16 values a cycle, shared by reads and writes.</p>
+        <ol type="a">
+            <li>For \(T = 64\): how many times is \(A\) read in full?  \(B\)?  How many values move in all (reads of \(A\) and \(B\), writes of \(C\))?  What is the arithmetic intensity, in MACs per value moved?</li>
+            <li>The same for \(T = 128\).</li>
+            <li>The array's ridge point is its MACs a cycle over the memory's values a cycle.  Which of \(T = 64, 128, 256\) are compute-bound?  Estimate the time for \(T = 128\) as the larger of the compute time and the memory time.</li>
+            <li>For \(T = 256\), how many values must be on chip at once for one tile's operands (\(A\)'s row of tiles and \(B\)'s column), without double-buffering?</li>
+        </ol>
+    </div>
+    <div class="question">
+        <h2>Question 7. TPU roofline</h2>
+        <p>Google's first TPU (Jouppi et al., "In-Datacenter Performance Analysis of a Tensor Processing Unit," ISCA 2017) has a \(256 \times 256\) array of 8-bit MACs at 700 MHz, and reads its weights from DDR3 memory at 34 GB/s.  Its roofline measures operational intensity in MACs per byte of weights read; its performance counts two operations (a multiply and an add) per MAC.  The paper reports, for two of its applications:</p>
+        <table border="1" cellpadding="4">
+            <tr><th>Application</th><th>MACs per weight byte</th><th>Measured TOPS</th></tr>
+            <tr><td>LSTM0</td><td>64</td><td>3.7</td></tr>
+            <tr><td>CNN0</td><td>2888</td><td>86</td></tr>
+        </table>
+        <ol type="a">
+            <li>Find the TPU's peak in TOPS and its ridge point in MACs per byte.</li>
+            <li>Find the roofline bound for LSTM0 and for CNN0.  Which is memory-bound?  What fraction of its bound does each reach?</li>
+            <li>Suppose the array were \(128 \times 128\) at the same clock and memory.  What are its peak and its ridge point?  What would LSTM0's bound be?</li>
+            <li>For a fully connected layer, the MACs per weight byte equal the batch size.  How large a batch would such a layer need to be compute-bound on the original TPU?  Why might an inference service not run such batches?</li>
+        </ol>
+    </div>    <div class="question">
+        <h2>Question 8. Three bounds</h2>
         <p>An output-stationary systolic engine has \(R \times C = 8 \times 8\) PEs and drains \(L = 8\) results a step.  It computes products \(C = AB\) with \(A\) of size \(m \times k\) and \(B\) of size \(k \times n\).  Operands arrive on one input stream and results leave on one output stream, each one word a cycle, with \(LW\) values in a word.  As in the unit, a product takes at least the largest of:</p>
         <ul>
             <li>compute: \(T \cdot P\) cycles, with \(T = (m/R)(n/C)\) tiles and \(P = \max(k, RC/L, L)\) steps a tile;</li>
@@ -157,17 +199,7 @@ S[1][j](t) = Xdly[1][j](t) * W[1][j] + S[0][j](t-1)
         </ol>
     </div>
     <div class="question">
-        <h2>Question 7. Tile traffic</h2>
-        <p>A \(32 \times 32\) systolic array does 1024 multiply-accumulates (MACs) a cycle.  It computes \(C = AB\), with \(A\) of size \(512 \times 256\) and \(B\) of size \(256 \times 512\), in square output tiles of \(T \times T\), output-stationary: each tile runs over all of \(K = 256\), its sums kept on chip, and is written once.  Memory moves 16 values a cycle, shared by reads and writes.</p>
-        <ol type="a">
-            <li>For \(T = 64\): how many times is \(A\) read in full?  \(B\)?  How many values move in all (reads of \(A\) and \(B\), writes of \(C\))?  What is the arithmetic intensity, in MACs per value moved?</li>
-            <li>The same for \(T = 128\).</li>
-            <li>The array's ridge point is its MACs a cycle over the memory's values a cycle.  Which of \(T = 64, 128, 256\) are compute-bound?  Estimate the time for \(T = 128\) as the larger of the compute time and the memory time.</li>
-            <li>For \(T = 256\), how many values must be on chip at once for one tile's operands (\(A\)'s row of tiles and \(B\)'s column), without double-buffering?</li>
-        </ol>
-    </div>
-    <div class="question">
-        <h2>Question 8. Load-compute-store timeline</h2>
+        <h2>Question 9. Load-compute-store timeline</h2>
         <p>A tiled matrix product runs 12 tiles.  For each tile, a <b>read</b> task loads the tile's operands in 240 cycles (one read port), a <b>compute</b> task runs the array in 320 cycles, and a <b>write</b> task stores the tile of \(C\) in 80 cycles (one write port).  The compute starts only when a tile's operands are all loaded; the write starts when its compute is done.</p>
         <ol type="a">
             <li>With one task doing read, compute and write in turn, how many cycles do the 12 tiles take?</li>
@@ -176,20 +208,6 @@ S[1][j](t) = Xdly[1][j](t) * W[1][j] + S[0][j](t-1)
             <li>An array twice as large halves the compute time, to 160 cycles.  How long do the 12 tiles take now, overlapped?  What speed-up did doubling the array buy, and what now sets the pace?</li>
         </ol>
     </div>
-    <div class="question">
-        <h2>Question 9. TPU roofline</h2>
-        <p>Google's first TPU (Jouppi et al., "In-Datacenter Performance Analysis of a Tensor Processing Unit," ISCA 2017) has a \(256 \times 256\) array of 8-bit MACs at 700 MHz, and reads its weights from DDR3 memory at 34 GB/s.  Its roofline measures operational intensity in MACs per byte of weights read; its performance counts two operations (a multiply and an add) per MAC.  The paper reports, for two of its applications:</p>
-        <table border="1" cellpadding="4">
-            <tr><th>Application</th><th>MACs per weight byte</th><th>Measured TOPS</th></tr>
-            <tr><td>LSTM0</td><td>64</td><td>3.7</td></tr>
-            <tr><td>CNN0</td><td>2888</td><td>86</td></tr>
-        </table>
-        <ol type="a">
-            <li>Find the TPU's peak in TOPS and its ridge point in MACs per byte.</li>
-            <li>Find the roofline bound for LSTM0 and for CNN0.  Which is memory-bound?  What fraction of its bound does each reach?</li>
-            <li>Suppose the array were \(128 \times 128\) at the same clock and memory.  What are its peak and its ridge point?  What would LSTM0's bound be?</li>
-            <li>For a fully connected layer, the MACs per weight byte equal the batch size.  How large a batch would such a layer need to be compute-bound on the original TPU?  Why might an inference service not run such batches?</li>
-        </ol>
-    </div>
+
 </body>
 </html>
