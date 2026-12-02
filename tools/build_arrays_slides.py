@@ -1069,6 +1069,86 @@ def s_tpu_solution(ids):
             sldnum_ph(ids)]
 
 
+#: NVIDIA's GPUs, for contrast.  The H100 Tensor Core GPU Architecture whitepaper (2022): 132 SMs
+#: (SXM5), 4 Tensor Cores an SM, "2x the MMA ... rates of the A100 SM on equivalent data types",
+#: shared memory "configurable up to 228 KB", 50 MB L2; A100 (Table 3): 108 SMs, 1410 MHz,
+#: 312 dense FP16 Tensor TFLOPS.  Shipping H100 SXM: 989 dense FP16 TFLOPS, 3.35 TB/s HBM3
+#: (NVIDIA's H100 product page).  wgmma tiles: the PTX ISA (m64nNk16 for FP16, N <= 256).
+GPU = {"a100_sms": 108, "a100_ghz": 1.41, "a100_tflops": 312,
+       "h100_sms": 132, "tc_per_sm": 4, "h100_tflops": 989.4, "h100_tbs": 3.35,
+       "smem_kb": 228, "l2_mb": 50}
+GPU_SRC = ("NVIDIA H100 Tensor Core GPU Architecture whitepaper (2022) and H100 product page; "
+           "PTX ISA (wgmma); Raihan et al., ISPASS 2019 (Volta's Tensor Cores).")
+
+
+def _gpu_numbers():
+    g = GPU
+    a100_sm = g["a100_tflops"] * 1e12 / 2 / (g["a100_sms"] * g["a100_ghz"] * 1e9)
+    sm = 2 * round(a100_sm)                        # "2x the MMA rate of the A100 SM"
+    tc = sm // g["tc_per_sm"]
+    chip = sm * g["h100_sms"]
+    ghz = g["h100_tflops"] * 1e12 / 2 / chip / 1e9
+    ridge = g["h100_tflops"] * 1e12 / 2 / (g["h100_tbs"] * 1e12)    # MACs a byte, as TPU v1's
+    assert round(a100_sm) == 1024 and (sm, tc, chip) == (2048, 512, 270336)
+    assert round(ghz, 2) == 1.83 and round(ridge) == 148
+    return sm, tc, chip, ghz, ridge
+
+
+def s_gpu_units(ids):
+    sm, tc, chip, ghz, _ = _gpu_numbers()
+    rows = [["", "TPU v1", "NVIDIA H100 (SXM)"],
+            ["Matrix units", "**one** 256 × 256 systolic array",
+             f"**{GPU['h100_sms'] * GPU['tc_per_sm']}** Tensor Cores: {GPU['tc_per_sm']} per SM "
+             f"× {GPU['h100_sms']} SMs"],
+            ["MACs a clock, each", f"{T1['macs']:,} (8-bit)", f"**{tc}** (FP16), {sm:,} an SM"],
+            ["MACs a clock, chip", f"{T1['macs']:,}", f"{chip:,}  (~{ghz:.2f} GHz: 989 TFLOPS)"],
+            ["Inside a unit", "PEs passing to neighbours", "not published"]]
+    return [title_ph(ids, "And the GPU?"),
+            table(ids, L, 1.65, [2.5, 3.9, 5.4], rows, rowh=0.44, sz=14),
+            col(ids, L, 6.2, [
+                "A Tensor Core does an 8 × 8 × 8 block's worth of MACs a clock",
+                ("-", "1/128 of TPU v1's array: many small engines, not one large one"),
+                "One instruction (wgmma) multiplies a **64 × N × 16** tile, N ≤ 256",
+                ("-", "a warpgroup: 4 warps, one per Tensor Core; B from shared memory")],
+                y=4.05, h=1.5, sz=14, sub=12),
+            card(ids, 6.95, 4.05, 5.6, 1.45, [
+                para("**Systolic?**  NVIDIA does not say.  Studies of Volta model its Tensor "
+                     "Cores as **dot-product units with adder trees**: §2's broadcast and reduce, "
+                     "not §3's neighbour-to-neighbour array.", sz=13, color=TEXT)],
+                fill=AMBERTINT),
+            foot(ids, GPU_SRC),
+            sldnum_ph(ids)]
+
+
+def s_gpu_tiling(ids):
+    _, _, _, _, ridge = _gpu_numbers()
+    rows = [["Level", "§4's name", "On the H100"],
+            ["Compute", "the array, R × C", "4 Tensor Cores an SM, on registers and shared memory"],
+            ["On-chip tile", "Tm × Tn in BRAM", f"a thread block's tile in shared memory (≤ "
+                                                 f"{GPU['smem_kb']} KB an SM), e.g. 128 × 256, "
+                                                 "loaded by the TMA"],
+            ["Off chip", "DRAM", f"{GPU['l2_mb']} MB of L2, then HBM3 at {GPU['h100_tbs']} TB/s"]]
+    return [title_ph(ids, "The GPU Tiles in Software"),
+            table(ids, L, 1.65, [1.9, 2.4, 7.5], rows, rowh=0.44, sz=14),
+            col(ids, L, 6.2, [
+                f"Ridge: 989 TFLOPS ÷ {GPU['h100_tbs']} TB/s ≈ **{ridge:.0f} MACs a byte**",
+                ("-", f"TPU v1's: {T1['ridge']:,}.  Both need big tiles to stay busy"),
+                "Matrix libraries (cuBLAS, CUTLASS) are mostly tiling",
+                ("-", "choose Tm × Tn for intensity: §4"),
+                ("-", "overlap TMA loads with Tensor Core math: §7's load, compute, store")],
+                y=3.6, h=1.9, sz=15, sub=13),
+            card(ids, 6.95, 3.6, 5.6, 1.85, [
+                para("**Where the reuse comes from**", sz=15, spcAft=4),
+                para("TPU: one big array; keep the weights and stream a batch past them.", sz=13,
+                     color=TEXT, spcAft=3),
+                para("GPU: hundreds of small engines; keep a tile in shared memory and use it "
+                     "again and again.", sz=13, color=TEXT)]),
+            band(ids, "Same rule, either way: an array is only as fast as its tiles keep it fed.",
+                 y=5.6, h=0.5, sz=15),
+            foot(ids, GPU_SRC),
+            sldnum_ph(ids)]
+
+
 # ============================================================ section 5 ======
 def s_engine(ids):
     c = N["centre"]
@@ -1999,7 +2079,8 @@ def s_summary(ids):
                                    "k + i + j; a tile in k + R + C − 2 steps"],
             ["4. Tiling", "tiles of R × C: a tile every max(read, K, drain, write), compute-bound "
                           "iff LW ≥ R + C; tiles of Tm × Tn in BRAM: intensity Tm·Tn/(Tm+Tn)"],
-            ["5. TPU", "65,536 MACs, ridge 1,350: most workloads memory-bound"],
+            ["5. TPU", "65,536 MACs, ridge 1,350: most workloads memory-bound; an H100 instead "
+                       "has 528 small Tensor Cores, tiled in software"],
             ["6. Engine, measured", "tiles every max(k, RC/L, L) steps; compute, input, output "
                                     "bounds; local wires for control too"],
             ["7. Load, compute, store", "overlap them over tiles: the read port sets the pace"]]
@@ -2031,7 +2112,8 @@ PLAN = [
     ("new", s_tile_practice), ("new", s_tile_solution),
     ("new", s_outline(4)),
     ("new", s_tpu_glance), ("new", s_tpu_mxu), ("new", s_tpu_roofline), ("new", s_tpu_gens),
-    ("new", s_tpu_practice), ("new", s_tpu_solution),
+    ("new", s_tpu_practice), ("new", s_tpu_solution), ("new", s_gpu_units),
+    ("new", s_gpu_tiling),
     ("new", s_outline(5)),
     ("new", s_engine), ("new", s_tile_overlap), ("new", s_bounds), ("new", s_bounds_practice),
     ("new", s_bounds_solution), ("new", s_resources), ("new", s_timing16),
