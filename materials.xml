@@ -60,6 +60,10 @@
        demo does not wait on a course package rebuild to find its unit. -->
   <item id="scatter" unit="Unit 10:  Task-Level Pipelining"/>
 
+  <!-- Unit 11's systolic engine simulated against its compute, input and
+       output bounds.  No slide cites it, so it gets its unit here. -->
+  <item id="systolic" unit="Unit 11:  Arrays and Matrix Multiplication"/>
+
   <!-- Clocked SystemVerilog modules with their testbenches. -->
   <item id="simp_fun"><slides deck="fsm"/></item>
 
